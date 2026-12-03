@@ -36,8 +36,8 @@ it('parses the plugin INFO file into an info array', function () {
 	expect($info['name'])->toBe('wmi');
 });
 
-it('reports the config as always valid', function () {
-	expect(plugin_wmi_check_config())->toBeTrue();
+it('requires PHP 8.2 or later before enabling WMI', function () {
+	expect(plugin_wmi_check_config())->toBe(version_compare(PHP_VERSION, '8.2.0', '>='));
 });
 
 it('runs idempotent schema provisioning during upgrade', function () {

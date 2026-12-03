@@ -48,9 +48,13 @@ function plugin_wmi_csp_nonce(): string {
  * plugin architecture when an administrator installs this plugin from
  * Console > Plugin Management.
  *
- * @return void
+ * @return false|null False when PHP is below the plugin minimum.
  */
 function plugin_wmi_install() {
+	if (!plugin_wmi_check_config()) {
+		return false;
+	}
+
 	require_once(__DIR__ . '/includes/database.php');
 
 	api_plugin_register_hook('wmi', 'config_arrays',        'wmi_config_arrays',        'setup.php');
@@ -142,13 +146,10 @@ function plugin_wmi_uninstall() {
 }
 
 /**
- * Verifies the plugin's configuration; currently a no-op placeholder.
- * Invoked by Cacti's plugin architecture on relevant page loads.
- *
- * @return bool Always returns true.
+ * Cacti checks this hook before enabling the plugin's runtime hooks.
  */
 function plugin_wmi_check_config() {
-	return true;
+	return PHP_VERSION_ID >= 80200;
 }
 
 /**
@@ -158,9 +159,13 @@ function plugin_wmi_check_config() {
  * increases. It provisions any new plugin schema columns before pruning
  * files from earlier releases.
  *
- * @return bool True after schema provisioning and file pruning complete.
+ * @return bool True after schema provisioning and file pruning complete, or false on unsupported PHP.
  */
 function plugin_wmi_upgrade() {
+	if (!plugin_wmi_check_config()) {
+		return false;
+	}
+
 	require_once(__DIR__ . '/includes/database.php');
 	plugin_wmi_setup_tables();
 	wmi_prune_files();
@@ -554,9 +559,7 @@ function wmi_config_settings() {
 		$settings['misc'] = $temp;
 	}
 
-	if (!isset($settings['path'])) {
-		$settings['path'] = [];
-	}
+	$settings['path'] ??= [];
 
 	$settings['path']['path_wmi'] = [
 		'friendly_name' => __('WMI Client (wmic) Path', 'wmi'),
@@ -906,7 +909,7 @@ function wmi_prune_files(): void {
 	$whitelist  = isset($manifest['whitelist'])  && is_array($manifest['whitelist'])  ? $manifest['whitelist']  : [];
 
 	$protected = function (string $rel) use ($whitelist): bool {
-		if (strncmp($rel, '.git', 4) === 0 || strncmp($rel, '.md', 3) === 0) {
+		if (str_starts_with($rel, '.git') || str_starts_with($rel, '.md')) {
 			return true;
 		}
 

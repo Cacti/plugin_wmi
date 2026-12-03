@@ -158,9 +158,9 @@ class Wmic_Shell_Transport implements Wmi_Transport {
 	 *                              system temporary directory when null.
 	 */
 	public function __construct(
-		private int $timeout = 120,
-		private ?string $temp_dir = null,
-		private int $max_output_bytes = 16777216
+		private readonly int $timeout = 120,
+		private readonly ?string $temp_dir = null,
+		private readonly int $max_output_bytes = 16777216
 	) {
 	}
 
@@ -367,13 +367,13 @@ class Wmic_Shell_Transport implements Wmi_Transport {
 
 		$stdout = $result['stdout'];
 
-		if (substr($stdout, -1) === "\n") {
+		if (str_ends_with($stdout, "\n")) {
 			$stdout = substr($stdout, 0, -1);
 		}
 
 		return [
 			'status'           => $result['status'],
-			'lines'            => $stdout === '' ? [] : array_map('rtrim', explode("\n", $stdout)),
+			'lines'            => $stdout === '' ? [] : array_map(rtrim(...), explode("\n", $stdout)),
 			'stderr'           => $result['stderr'],
 			'timed_out'        => $result['timed_out'],
 			'output_too_large' => $result['output_too_large'],
@@ -487,8 +487,8 @@ class PowerShellCim_Transport implements Wmi_Transport {
 	public function __construct(
 		public string $binary = 'pwsh',
 		?callable $runner = null,
-		private int $timeout = 120,
-		private int $max_output_bytes = 16777216
+		private readonly int $timeout = 120,
+		private readonly int $max_output_bytes = 16777216
 	) {
 		$this->runner = $runner ?? $this->default_runner();
 	}
@@ -629,7 +629,7 @@ class Linux_WMI {
 	/** @var array<int, array<int, string>> Parsed rows from the last fetch(). */
 	public array $results = [];
 
-	private Wmi_Transport $transport;
+	private readonly Wmi_Transport $transport;
 
 	public function __construct(int|string $hostid = '', ?Wmi_Transport $transport = null) {
 		$this->transport = $transport ?? self::default_transport();

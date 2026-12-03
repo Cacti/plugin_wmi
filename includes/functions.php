@@ -710,7 +710,7 @@ function wmi_valid_host($host) {
 		return false;
 	}
 
-	if ($host[0] === '[' && substr($host, -1) === ']') {
+	if ($host[0] === '[' && str_ends_with($host, ']')) {
 		$inner = substr($host, 1, -1);
 
 		return filter_var($inner, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) !== false ? $inner : false;
@@ -720,7 +720,7 @@ function wmi_valid_host($host) {
 		return $host;
 	}
 
-	$name = substr($host, -1) === '.' ? substr($host, 0, -1) : $host;
+	$name = str_ends_with($host, '.') ? substr($host, 0, -1) : $host;
 
 	if ($name === '' || strlen($name) > 253) {
 		return false;
