@@ -416,8 +416,6 @@ class Wmi_E2e_Http {
 		$response = (string) curl_exec($ch);
 		$info     = curl_getinfo($ch);
 
-		curl_close($ch);
-
 		$headers = substr($response, 0, (int) $info['header_size']);
 
 		return [
@@ -523,8 +521,6 @@ function wmi_e2e_start_server(): array {
 		curl_exec($probe);
 
 		$reached = curl_getinfo($probe, CURLINFO_HTTP_CODE) > 0;
-
-		curl_close($probe);
 
 		if ($reached) {
 			break;
