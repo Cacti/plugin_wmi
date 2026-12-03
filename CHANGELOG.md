@@ -5,6 +5,7 @@ installation guidance and source-checked behavior.
 
 --- develop ---
 
+* compat: Require PHP 8.2 or later to install, enable or upgrade the WMI plugin.
 * dev: Batch permission changes in plugin CI and fail the log check when the Cacti log is missing or unreadable. Remove unsupported Composer quality steps from the Cacti 1.2.x fixture.
 * dev: Replace constructs deprecated in PHP 8.5 in the end-to-end test client (`curl_close()`); the replacements also run on PHP 8.2
 * issue#54: Refresh `locales/po/cacti.pot` to match current PHP source strings (add `ERROR:` from `includes/linux_wmi.php` and drop six removed WinRM/WQL help strings), and remove orphan `locales/LC_MESSAGES/ka.mo`

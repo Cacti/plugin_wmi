@@ -22,13 +22,13 @@
  * how well a change is tested.  What a reviewer wants to know is whether the
  * lines this branch adds are exercised, which is what this measures.
  *
- * Usage: php tests/bin/patch-coverage.php <clover.xml> <base-ref> [min-percent]
+ * Usage: php tests/bin/patch-coverage.php <clover.xml> <base-ref> [min-percent] [floor-coverage.json]
  *
  * Exits 1 if coverage is below the threshold, 2 on bad input.
  */
 
 if ($argc < 3) {
-	fwrite(STDERR, "usage: patch-coverage.php <clover.xml> <base-ref> [min-percent]\n");
+	fwrite(STDERR, "usage: patch-coverage.php <clover.xml> <base-ref> [min-percent] [floor-coverage.json]\n");
 
 	exit(2);
 }
@@ -113,6 +113,17 @@ $covered  = 0;
 $total    = 0;
 $missing  = [];
 $measured = [];
+$floor_hits = [];
+
+// PHP 8.1 takes the early returns that the supported-runtime suite cannot reach.
+if (isset($argv[4])) {
+	$floor = json_decode(file_get_contents($argv[4]), true, 512, JSON_THROW_ON_ERROR);
+	if (($floor['sha256'] ?? '') !== hash_file('sha256', __DIR__ . '/../../setup.php') || empty($floor['hits'])) {
+		fwrite(STDERR, "Missing or mismatched PHP floor coverage\n");
+		exit(2);
+	}
+	$floor_hits = $floor['hits'];
+}
 
 foreach ($clover->xpath('//file') as $file) {
 	$path     = (string) $file['name'];
@@ -142,7 +153,7 @@ foreach ($clover->xpath('//file') as $file) {
 
 		$total++;
 
-		if ((int) $line['count'] > 0) {
+		if ((int) $line['count'] > 0 || ($relative === 'setup.php' && ($floor_hits[$number] ?? 0) > 0)) {
 			$covered++;
 		} else {
 			$missing[] = $relative . ':' . $number;
@@ -150,47 +161,9 @@ foreach ($clover->xpath('//file') as $file) {
 	}
 }
 
-/*
- * Production PHP entry points that cannot safely be loaded into the isolated
- * unit process (CLI/daemon/web entry points that chdir + include auth.php,
- * do pcntl signal handling, or execute at the top level) belong here, each
- * with a one-line justification. Keep the exception explicit: any newly
- * changed production PHP file must either appear in Clover or be added here.
- *
- * Empty by default; add entries per repository as the need arises.
- */
-$unmeasured_allowlist = [
-	// Schema provisioning relocated verbatim from setup.php; only loaded from
-	// plugin_wmi_install() at install time, not exercisable in the isolated
-	// unit process, and asserted end-to-end by the lifecycle/install tests.
-	'includes/database.php',
-
-	// Web UI pages: each chdir('../../') then require include/auth.php at the
-	// top level, so they cannot be loaded into the isolated unit process.
-	// Their structure is asserted by the navigation, realm-registration,
-	// prepared-statement and tab-wrapper tests rather than by execution.
-	'wmi_accounts.php',
-	'wmi_queries.php',
-	'wmi_tools.php',
-
-	// CLI/script-server entry points: each chdir + require cli_check.php /
-	// global.php at the top level (poller_wmi.php additionally forks background
-	// children), none of which is loadable in the isolated unit process.
-	'poller_wmi.php',
-	'wmi_script.php',
-	'script/wmi-script.php',
-];
-$unmeasured            = array_values(array_diff(array_keys($changed), array_keys($measured)));
-$unexpected_unmeasured = array_values(array_diff($unmeasured, $unmeasured_allowlist));
-
+$unmeasured = array_diff(array_keys($changed), array_keys($measured));
 if ($unmeasured !== []) {
-	print "Changed production PHP files absent from Clover:\n  " . implode("\n  ", $unmeasured) . "\n";
-}
-
-if ($unexpected_unmeasured !== []) {
-	print "FAIL: changed production PHP files are not measured or allowlisted:\n  "
-		. implode("\n  ", $unexpected_unmeasured) . "\n";
-
+	fwrite(STDERR, "Missing coverage for changed production PHP files:\n  " . implode("\n  ", $unmeasured) . "\n");
 	exit(1);
 }
 

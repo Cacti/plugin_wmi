@@ -230,7 +230,9 @@ jobs:
       run: |
         cd ${{ github.workspace }}/cacti/plugins/wmi
         git config --global --add safe.directory ${{ github.workspace }}/cacti/plugins/wmi
-        php tests/bin/patch-coverage.php coverage/clover.xml "$BASE_REF" 100
+        docker run --rm --network none -v "$PWD:/plugin:ro" -w /plugin php:8.1-cli@sha256:76e563191d1ade120313a8736df24154d21da5155c0756f147c0b01bd19d9087 \
+          phpdbg -qrr tests/bin/check-php-floor.php > coverage/php81-floor.json
+        php tests/bin/patch-coverage.php coverage/clover.xml "$BASE_REF" 100 coverage/php81-floor.json
 
     - name: Upload coverage report
       if: always()
