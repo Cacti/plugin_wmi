@@ -29,12 +29,9 @@ See [CHANGELOG.md](https://github.com/Cacti/plugin_wmi/blob/develop/CHANGELOG.md
 
 ## Requirements
 
-- PHP 8.0 or newer.  The code uses union types and constructor property
-  promotion, so it parses on PHP 8.0 and does not parse on 7.4.  The CI matrix
-  runs PHP 8.2 through 8.5, with a non-blocking PHP 8.6 experimental job.
-  Cacti's own requirement can be
-  higher: 1.2.31 needs PHP 8.0, the current 1.2.x branch needs 8.2, and Cacti
-  develop needs 8.3.
+- PHP 8.2 or newer.  The CI matrix runs PHP 8.2 through 8.5, with a
+  non-blocking PHP 8.6 experimental job.  Cacti's own requirement can be
+  higher: the current 1.2.x branch needs PHP 8.2 and Cacti develop needs 8.3.
 - Cacti 1.2, although `INFO` declares 1.1.4 as the minimum.  Every Cacti core
   function the plugin calls exists in the 1.2.0 release, except
   `auth_augment_roles()`, which the plugin calls only when it
