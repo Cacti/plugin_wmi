@@ -4,6 +4,7 @@
         "linux_wmi.php"
     ],
     "expected": [
+        "AGENTS.md",
         "CHANGELOG.md",
         "INFO",
         "LICENSE",
