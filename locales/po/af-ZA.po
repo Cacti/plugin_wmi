@@ -131,6 +131,10 @@ msgid "Choose an account to use when Authenticating via WMI"
 msgstr "Kies 'n rekening om te gebruik wanneer jy via WMI staaf"
 
 #: setup.php
+msgid "Only users with the WMI Management permission can change this account. Changing the Hostname removes it."
+msgstr ""
+
+#: setup.php
 msgid "1 Process"
 msgstr "1 proses"
 
@@ -172,7 +176,9 @@ msgid "Use WinRM over HTTPS"
 msgstr "Gebruik WinRM oor HTTPS"
 
 #: setup.php
-msgid "Default for accounts that inherit server settings. Configure and trust the target certificate; certificate checks are not disabled."
+#, fuzzy
+#| msgid "Default for accounts that inherit server settings. Configure and trust the target certificate; certificate checks are not disabled."
+msgid "Default for accounts that inherit server settings. A Linux Cacti server only supports HTTPS. The target certificate must be trusted; certificate checks are not disabled."
 msgstr "Verstek vir rekeninge wat bedienerinstellings erf. Stel die teikensertifikaat op en vertrou dit; sertifikaatkontroles word nie gedeaktiveer nie."
 
 #: setup.php wmi_accounts.php
@@ -208,12 +214,14 @@ msgid "Misc"
 msgstr "Allerlei"
 
 #: setup.php
-msgid "WMI Client (wmic) Path"
-msgstr "WMI-kliënt (wmic)-pad"
+#, fuzzy
+#| msgid "WinRM Authentication"
+msgid "WinRM CA Certificate File"
+msgstr "WinRM-stawing"
 
 #: setup.php
-msgid "The path to the wmic binary used to query Windows devices from a Linux Cacti server."
-msgstr "Die pad na die wmic-binêre lêer wat gebruik word om Windows-toestelle vanaf 'n Linux Cacti-bediener te bevraagteken."
+msgid "Optional PEM file with the CA certificates that issued the WinRM HTTPS certificates of your Windows hosts. Leave blank to use the system trust store of the Cacti server."
+msgstr ""
 
 #: setup.php
 msgid "Associated WMI Queries"
@@ -301,7 +309,9 @@ msgid "WinRM Transport"
 msgstr "WinRM-vervoer"
 
 #: wmi_accounts.php
-msgid "Choose whether this account inherits the server setting or uses HTTP or HTTPS."
+#, fuzzy
+#| msgid "Choose whether this account inherits the server setting or uses HTTP or HTTPS."
+msgid "Choose whether this account inherits the server setting or uses HTTP or HTTPS. A Linux Cacti server only supports HTTPS."
 msgstr "Kies of hierdie rekening die bedienerinstelling erf of HTTP of HTTPS gebruik."
 
 #: wmi_accounts.php
@@ -606,13 +616,13 @@ msgid "Microsoft Common WBEM Errors"
 msgstr "Algemene Microsoft WBEM-foute"
 
 #: wmi_tools.php
-msgid "Distributed COM Setup"
-msgstr "Verspreide COM-opstelling"
+msgid "WinRM Installation and Configuration"
+msgstr ""
 
 #: wmi_tools.php
 #, php-format
-msgid "For WMI to work the user account you are using must be granted Distributed COM permissions, and the Windows Firewall must be configured to allow Distributed COM communications.  You can find a real good document on this procedure at the following Link %s."
-msgstr "Vir WMI om te werk, moet die gebruikersrekening wat u gebruik Distributed COM-toestemmings gegun word, en die Windows-brandmuur moet gekonfigureer word om Distributed COM-kommunikasie toe te laat. U kan 'n goeie dokument oor hierdie prosedure by die volgende skakel %s vind."
+msgid "A Linux Cacti server queries Windows over WinRM (WS-Management) using HTTPS only. Each Windows host needs a WinRM HTTPS listener (port 5986 by default) with a certificate the Cacti server trusts, a firewall rule that allows it, and an account that may use WinRM and read the WMI namespace. See %s and the WinRM section of the plugin README."
+msgstr ""
 
 #: wmi_tools.php
 msgid "Host"
@@ -683,3 +693,15 @@ msgstr "WMI-navraagresultate vir Toestel: %s, Klas: %s, Kolomme: %s, Rye: %s"
 msgid "Showing columns and first one or two rows of data."
 msgstr "Wys kolomme en die eerste een of twee rye data."
 
+#~ msgid "WMI Client (wmic) Path"
+#~ msgstr "WMI-kliënt (wmic)-pad"
+
+#~ msgid "The path to the wmic binary used to query Windows devices from a Linux Cacti server."
+#~ msgstr "Die pad na die wmic-binêre lêer wat gebruik word om Windows-toestelle vanaf 'n Linux Cacti-bediener te bevraagteken."
+
+#~ msgid "Distributed COM Setup"
+#~ msgstr "Verspreide COM-opstelling"
+
+#, php-format
+#~ msgid "For WMI to work the user account you are using must be granted Distributed COM permissions, and the Windows Firewall must be configured to allow Distributed COM communications.  You can find a real good document on this procedure at the following Link %s."
+#~ msgstr "Vir WMI om te werk, moet die gebruikersrekening wat u gebruik Distributed COM-toestemmings gegun word, en die Windows-brandmuur moet gekonfigureer word om Distributed COM-kommunikasie toe te laat. U kan 'n goeie dokument oor hierdie prosedure by die volgende skakel %s vind."
