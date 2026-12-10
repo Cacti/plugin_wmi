@@ -17,11 +17,15 @@ require_once __DIR__ . '/../../includes/functions.php';
 
 /** A transport stub that returns canned lines, or fails with an error. */
 class Wmi_Test_Canned_Transport implements Wmi_Transport {
+	public int $calls = 0;
+
 	/** @param array<int, string>|false $lines */
 	public function __construct(private array|false $lines, private ?string $message = null) {
 	}
 
 	public function query(Wmi_Request $request): array|false {
+		$this->calls++;
+
 		return $this->lines;
 	}
 
@@ -49,7 +53,7 @@ beforeEach(function () {
 	$GLOBALS['__test_db_calls']       = array();
 	$GLOBALS['__test_cacti_log']      = array();
 	$GLOBALS['__test_fetch_row_map']  = array(
-		'FROM host'         => array('id' => 5, 'hostname' => 'winsrv', 'wmi_account' => 1),
+		'FROM host'         => array('id' => 5, 'hostname' => 'winsrv', 'wmi_account' => 1, 'wmi_account_host' => 'winsrv'),
 		'wmi_user_accounts' => array('username' => 'u', 'password' => $w->encode('pw')),
 		'wmi_wql_queries'   => array('id' => 9, 'namespace' => 'root\\CIMV2', 'query' => 'SELECT Name,State FROM Win32_Service', 'primary_key' => 'Name'),
 	);
@@ -102,6 +106,22 @@ it('reports a missing WMI query to the poller caller', function () {
 	expect($error)->toBe('WMI query not found');
 	expect(wmi_test_cache_statements())->toBe(array());
 });
+
+it('never sends the account to a hostname it was not confirmed for', function (string $bound) {
+	$GLOBALS['__test_fetch_row_map']['FROM host']['wmi_account_host'] = $bound;
+	$t     = new Wmi_Test_Canned_Transport(array('Win32_Service', 'Name|+|State', 'Spooler|+|Running'));
+	$error = null;
+
+	$ok = run_store_wmi_query(5, 9, $t, $error);
+
+	expect($ok)->toBeFalse();
+	expect($error)->toBe('WMI account is not confirmed for this hostname; a user with WMI Management must save the device');
+	expect($t->calls)->toBe(0);
+	expect(wmi_test_cache_statements())->toBe(array());
+})->with([
+	'moved by a bulk change' => ['old-winsrv'],
+	'never confirmed'        => [''],
+]);
 
 it('clears cached rows when the transport successfully returns no instances', function () {
 	$t = new Wmi_Test_Canned_Transport(array('Win32_Service', 'Name|+|State'));

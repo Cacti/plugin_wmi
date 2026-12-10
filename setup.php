@@ -461,12 +461,18 @@ function wmi_config_form() {
 		'friendly_name' => __('WMI Account Options', 'wmi')
 	];
 
+	// Cacti's bulk Change Device Options writes every registered host field
+	// straight to the database, so the field exists only for WMI managers.
+	if (!wmi_may_assign_accounts()) {
+		$fields_host_edit['wmi_spacer']['description'] = __('Only users with the WMI Management permission can change this account. Changing the Hostname removes it.', 'wmi');
+
+		return;
+	}
+
 	$fields_host_edit['wmi_account'] = [
 		'method'        => 'drop_array',
 		'friendly_name' => __('WMI Authentication Account', 'wmi'),
-		'description'   => wmi_may_assign_accounts()
-			? __('Choose an account to use when Authenticating via WMI', 'wmi')
-			: __('Only users with the WMI Management permission can change this account. Changing the Hostname removes it.', 'wmi'),
+		'description'   => __('Choose an account to use when Authenticating via WMI', 'wmi'),
 		'value'         => '|arg1:wmi_account|',
 		'default'       => 0,
 		'array'         => $acc,
@@ -610,14 +616,21 @@ function wmi_config_settings() {
  */
 function wmi_api_device_save($save) {
 	$id      = (int) ($save['id'] ?? 0);
-	$current = $id > 0 ? db_fetch_row_prepared('SELECT hostname, wmi_account FROM host WHERE id = ?', [$id]) : [];
+	$current = $id > 0 ? db_fetch_row_prepared('SELECT hostname, wmi_account, wmi_account_host FROM host WHERE id = ?', [$id]) : [];
 	$current = is_array($current) ? $current : [];
-	$same    = isset($current['hostname']) && (string) ($save['hostname'] ?? $current['hostname']) === (string) $current['hostname'];
+	$target  = (string) ($save['hostname'] ?? $current['hostname'] ?? '');
 
 	if (isset_request_var('wmi_account') && wmi_may_assign_accounts()) {
-		$save['wmi_account'] = form_input_validate(get_filter_request_var('wmi_account'), 'wmi_account', '^[0-9]+$', false, 3);
+		$save['wmi_account']      = form_input_validate(get_filter_request_var('wmi_account'), 'wmi_account', '^[0-9]+$', false, 3);
+		$save['wmi_account_host'] = (int) $save['wmi_account'] > 0 ? $target : '';
 	} else {
-		$save['wmi_account'] = $same ? (int) ($current['wmi_account'] ?? 0) : 0;
+		// Keep the account only while the device keeps the hostname a WMI
+		// manager confirmed; never move that confirmation.
+		$bound = (string) ($current['wmi_account_host'] ?? '');
+		$keep  = $bound !== '' && $bound === $target;
+
+		$save['wmi_account']      = $keep ? (int) ($current['wmi_account'] ?? 0) : 0;
+		$save['wmi_account_host'] = $keep ? $bound : '';
 	}
 
 	return $save;

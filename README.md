@@ -403,7 +403,15 @@ WMI Queries that are specific to Windows SQL Server there.
 The plugin registers a WMI Management realm covering account management, query
 definition, and the query tool.  The Template Editor role is additionally
 granted the query-definition page only; credential management and the live query
-tool stay behind the WMI Management realm. The poller needs the host password
+tool stay behind the WMI Management realm. Only users with the WMI Management realm can pick a Device's **WMI
+Authentication Account**, and the account is bound to the hostname the Device
+had when they saved it.  If the hostname changes afterwards, by the Device page,
+Cacti's bulk **Change Device Options** or any other route, the collector skips
+the Device and logs `WMI account is not confirmed for this hostname` until a
+user with WMI Management saves the Device again.  This keeps a user who can only
+edit Devices from sending stored credentials to a host of their choosing.
+Accounts assigned before 2.0 are confirmed for their current hostname by the
+upgrade.  The poller needs the host password
 in cleartext, so account passwords are stored reversibly (base64 of a serialized
 array), not encrypted at rest. No cross-version Cacti secret-storage API is
 available to this plugin. Restrict database access to the Cacti service

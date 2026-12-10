@@ -225,6 +225,17 @@ describe('WMI pages through real requests', function () {
 		expect($o['hook_remove_get'])->toBe(['code' => 405, 'linked' => 1]);
 	});
 
+	it('keeps bulk device changes by a non-WMI user from attaching or redirecting a WMI account', function () {
+		$o = wmi_e2e_pages();
+
+		expect($o['devices_login'])->toBeTrue();
+		expect($o['bulk']['free_account'])->toBe(0);
+		expect($o['bulk']['bound_host'])->toBe('127.0.0.3');
+		expect($o['bulk']['refresh'])->toBeFalse();
+		expect($o['bulk']['error'])->toBe('WMI account is not confirmed for this hostname; a user with WMI Management must save the device');
+		expect($o['bulk']['winrm_calls'])->toBe(0);
+	});
+
 	it('builds the device template remove form with an id parameter and links and unlinks queries', function () {
 		$o = wmi_e2e_pages();
 

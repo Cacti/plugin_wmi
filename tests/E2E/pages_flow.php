@@ -34,6 +34,8 @@ wmi_e2e_boot();
 const USER_ADMIN  = 900001;
 const USER_NOWMI  = 900002;
 const USER_NONE   = 900003;
+const USER_DEVICES = 900004;
+const DEVICES     = 3;
 const PW          = 'E2e-pass-1';
 const WMI_REALM   = 102;
 const CONSOLE     = 8;
@@ -381,5 +383,46 @@ if ($hooks > 0) {
 }
 
 $out['log'] = wmi_e2e_log_since_boot();
+
+// Bulk Change Device Options writes host columns without the save hook. A
+// device editor without the WMI realm can neither attach an account that way
+// nor redirect a bound account by moving the device's hostname.
+wmi_e2e_add_user(USER_DEVICES, 'wmie2e_devices', PW, [CONSOLE, DEVICES]);
+
+$devices = new Wmi_E2e_Http($server['base']);
+$free    = WMI_E2E_ID + 40;
+$bound   = WMI_E2E_ID + 41;
+$account = WMI_E2E_ID + 30;
+$bulkq   = WMI_E2E_ID + 42;
+
+$out['devices_login'] = $devices->login('wmie2e_devices', PW);
+
+wmi_e2e_add_account($account, 'e2e-bulk', 'dom\\user', 'pw');
+wmi_e2e_add_query($bulkq, 'e2e-bulk', 'root\\\\CIMV2', 'SELECT Name,State FROM Win32_Service', 'Name');
+wmi_e2e_add_host($free, 0, 0, '127.0.0.2');
+wmi_e2e_add_host($bound, 0, $account, '127.0.0.1');
+wmi_e2e_answer($result);
+
+$bulk = function (int $device, array $fields) use ($devices): array {
+	$page = $devices->page('host.php');
+
+	return $devices->post('host.php', ['action' => 'actions', 'drp_action' => 4, 'selected_items' => serialize([(string) $device])] + $fields, $page['token']);
+};
+
+$bulk($free, ['t_wmi_account' => 'on', 'wmi_account' => $account]);
+$bulk($bound, ['t_hostname' => 'on', 'hostname' => '127.0.0.3']);
+
+$error   = null;
+$refresh = wmi_e2e_quiet(function () use ($bound, $bulkq, &$error) {
+	return run_store_wmi_query($bound, $bulkq, null, $error);
+});
+
+$out['bulk'] = [
+	'free_account'  => (int) db_fetch_cell_prepared('SELECT wmi_account FROM host WHERE id = ?', [$free]),
+	'bound_host'    => db_fetch_cell_prepared('SELECT hostname FROM host WHERE id = ?', [$bound]),
+	'refresh'       => $refresh,
+	'error'         => $error,
+	'winrm_calls'   => count(wmi_e2e_winrm_calls()),
+];
 
 print "\n" . json_encode($out) . "\n";

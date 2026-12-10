@@ -266,7 +266,7 @@ function wmi_e2e_add_account(int $id, string $name, string $username, string $pa
 }
 
 function wmi_e2e_add_host(int $id, int $template, int $account, string $hostname, int $status = 3, string $disabled = ''): void {
-	db_execute_prepared('INSERT INTO host (id, description, hostname, host_template_id, status, disabled, wmi_account) VALUES (?, ?, ?, ?, ?, ?, ?)', [$id, 'wmi-e2e-' . $id, $hostname, $template, $status, $disabled, $account]);
+	db_execute_prepared('INSERT INTO host (id, description, hostname, host_template_id, status, disabled, wmi_account, wmi_account_host) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', [$id, 'wmi-e2e-' . $id, $hostname, $template, $status, $disabled, $account, $account > 0 ? $hostname : '']);
 }
 
 function wmi_e2e_add_query(int $id, string $name, string $namespace, string $query, string $primary_key, int $frequency = 60, string $enabled = 'on'): void {

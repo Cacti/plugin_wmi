@@ -432,6 +432,15 @@ function run_store_wmi_query($host_id, $wmi_query_id, $transport = null, &$error
 			return false;
 		}
 
+		// The account goes only to the hostname a WMI manager confirmed it for.
+		if ((string) ($host_info['wmi_account_host'] ?? '') !== (string) $host_info['hostname']) {
+			$error = 'WMI account is not confirmed for this hostname; a user with WMI Management must save the device';
+
+			cacti_log('WARNING: WMI Query[' . $wmi_query_id . '] for Device[' . $host_id . '] skipped: ' . $error, false, 'WMI');
+
+			return false;
+		}
+
 		// Set key variables
 		$host      = $host_info['hostname'];
 		$username  = $auth_info['username'];

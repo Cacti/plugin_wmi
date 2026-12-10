@@ -565,6 +565,7 @@ class Linux_WMI {
 			FROM wmi_user_accounts AS pwa
 			INNER JOIN host AS h
 			WHERE pwa.id = h.wmi_account
+			AND h.wmi_account_host = h.hostname
 			AND h.id = ?',
 			[$this->hostid]);
 
