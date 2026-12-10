@@ -930,7 +930,7 @@ final class Winrm_Http_Transport implements Wmi_Transport {
 		}
 
 		$process = proc_open(
-			[$kinit, '-c', $ccache, $principal],
+			[$kinit, '-c', $ccache, '--', $principal],
 			[0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
 			$pipes,
 			null,

@@ -131,6 +131,10 @@ msgid "Choose an account to use when Authenticating via WMI"
 msgstr ""
 
 #: setup.php
+msgid "Only users with the WMI Management permission can change this account. Changing the Hostname removes it."
+msgstr ""
+
+#: setup.php
 msgid "1 Process"
 msgstr ""
 

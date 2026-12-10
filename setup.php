@@ -464,11 +464,23 @@ function wmi_config_form() {
 	$fields_host_edit['wmi_account'] = [
 		'method'        => 'drop_array',
 		'friendly_name' => __('WMI Authentication Account', 'wmi'),
-		'description'   => __('Choose an account to use when Authenticating via WMI', 'wmi'),
+		'description'   => wmi_may_assign_accounts()
+			? __('Choose an account to use when Authenticating via WMI', 'wmi')
+			: __('Only users with the WMI Management permission can change this account. Changing the Hostname removes it.', 'wmi'),
 		'value'         => '|arg1:wmi_account|',
 		'default'       => 0,
 		'array'         => $acc,
 	];
+}
+
+/**
+ * Whether the current user may attach a stored WMI account to a device. The
+ * poller sends that account's credentials to the device's hostname, so only
+ * users who may manage the credentials (the WMI Management realm) may choose
+ * where they go.
+ */
+function wmi_may_assign_accounts(): bool {
+	return function_exists('api_user_realm_auth') && api_user_realm_auth('wmi_accounts.php');
 }
 
 /**
@@ -584,20 +596,28 @@ function wmi_config_settings() {
 
 /**
  * Hook implementation for Cacti's 'api_device_save' filter. Persists the
- * submitted 'wmi_account' selection onto the device being saved. Called
- * by Cacti core via api_plugin_hook('api_device_save', ...) before a
- * device is saved.
+ * device's WMI account. Called by Cacti core via
+ * api_plugin_hook('api_device_save', ...) before a device is saved.
+ *
+ * A user with the WMI Management realm sets the submitted account. Anyone
+ * else keeps the device's current account, and loses it when the hostname
+ * changes, so a device editor cannot send a stored credential to a host of
+ * their choosing.
  *
  * @param array $save The device values being saved.
  *
- * @return array The $save array with 'wmi_account' set from the request
- *               (or 0 when not submitted).
+ * @return array The $save array with 'wmi_account' set.
  */
 function wmi_api_device_save($save) {
-	if (isset_request_var('wmi_account')) {
+	$id      = (int) ($save['id'] ?? 0);
+	$current = $id > 0 ? db_fetch_row_prepared('SELECT hostname, wmi_account FROM host WHERE id = ?', [$id]) : [];
+	$current = is_array($current) ? $current : [];
+	$same    = isset($current['hostname']) && (string) ($save['hostname'] ?? $current['hostname']) === (string) $current['hostname'];
+
+	if (isset_request_var('wmi_account') && wmi_may_assign_accounts()) {
 		$save['wmi_account'] = form_input_validate(get_filter_request_var('wmi_account'), 'wmi_account', '^[0-9]+$', false, 3);
 	} else {
-		$save['wmi_account'] = 0;
+		$save['wmi_account'] = $same ? (int) ($current['wmi_account'] ?? 0) : 0;
 	}
 
 	return $save;
@@ -825,6 +845,9 @@ function wmi_device_template_top() {
 	}
 
 	if (get_request_var('action') == 'item_remove_wq') {
+		require_once(__DIR__ . '/includes/functions.php');
+		wmi_require_post();
+
 		// ================= input validation =================
 		get_filter_request_var('id');
 		get_filter_request_var('host_template_id');
@@ -838,6 +861,9 @@ function wmi_device_template_top() {
 	}
 
 	if (get_request_var('action') == 'item_add_wq') {
+		require_once(__DIR__ . '/includes/functions.php');
+		wmi_require_post();
+
 		// ================= input validation =================
 		get_filter_request_var('host_template_id');
 		get_filter_request_var('wmi_query_id');

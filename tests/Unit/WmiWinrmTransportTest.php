@@ -369,7 +369,8 @@ describe('Kerberos', function () {
 			expect($result)->toBe([]);
 			expect($args[0])->toBe('-c');
 			expect($args[1])->toStartWith('FILE:');
-			expect($args[2])->toBe('svc@CORP');
+			expect($args[2])->toBe('--');
+			expect($args[3])->toBe('svc@CORP');
 			expect(implode(' ', $args))->not->toContain('S3cr3t!');
 			expect($client->ccache_during_post)->toBe($args[1]);
 		} else {

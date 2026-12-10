@@ -7,6 +7,9 @@
 * security: Remove the shell from data collection: the Linux collector no longer builds a `wmic` command line from the device hostname and query namespace, so those fields can no longer affect commands run on the Cacti server (GHSA-f3pm-qc7h-qc6x, issue#5)
 * security: Collect from a Linux Cacti server over WinRM HTTPS only, with the certificate and host name always verified, credentials sent only inside TLS (never in a process argument, file or log), NTLMv2 bound to the TLS certificate (Extended Protection channel binding), SOAP responses with a document type declaration refused and every response bounded in size and time
 * security: Restrict `decode()` unserialize with `allowed_classes` to block PHP object injection (issue#5)
+* security: Let only users with the WMI Management realm attach a WMI account to a device, and drop a device's account when a user without that realm changes its hostname, so a device editor can no longer make the poller send stored credentials to a host of their choosing
+* security: Require POST, and so Cacti's CSRF token, to delete WMI accounts and queries and to link or unlink WMI queries on a Device Template
+* security: End `kinit` option parsing before the account principal so a user name cannot be read as `kinit` options
 * security: Bind the remaining interpolated SQL as prepared statements in `includes/functions.php`, `poller_wmi.php` and `script/wmi-script.php`
 * security: Run the WMI Query Tool query action only for POST requests so credentials stay out of URLs, access logs and browser history
 * security: Stop keeping the Query Tool password in the session and echoing it back into the form

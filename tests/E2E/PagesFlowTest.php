@@ -216,6 +216,15 @@ describe('WMI pages through real requests', function () {
 		expect($o['dcom'])->toBeFalse();
 	});
 
+	it('refuses account and query deletes and template link changes sent by GET', function () {
+		$o = wmi_e2e_pages();
+
+		expect($o['acct_delete_get'])->toBe(['code' => 405, 'left' => 2]);
+		expect($o['query_delete_get'])->toBe(['code' => 405, 'left' => 2]);
+		expect($o['hook_add_get'])->toBe(['code' => 405, 'linked' => 0]);
+		expect($o['hook_remove_get'])->toBe(['code' => 405, 'linked' => 1]);
+	});
+
 	it('builds the device template remove form with an id parameter and links and unlinks queries', function () {
 		$o = wmi_e2e_pages();
 

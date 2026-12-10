@@ -141,6 +141,8 @@ switch (get_request_var('action')) {
 function actions_queries() {
 	global $colors, $ds_actions, $config;
 
+	wmi_require_post();
+
 	// ================= input validation =================
 	input_validate_input_number(get_nfilter_request_var('drp_action'));
 	// ====================================================

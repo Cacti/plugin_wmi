@@ -147,6 +147,8 @@ switch (get_request_var('action')) {
 function actions_accounts() {
 	global $account_actions;
 
+	wmi_require_post();
+
 	// ================= input validation =================
 	get_filter_request_var('drp_action');
 	// ====================================================

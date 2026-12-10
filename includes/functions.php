@@ -594,6 +594,20 @@ function wmi_account_input_valid($name, $username, $password, $confirm, $id) {
 }
 
 /**
+ * Stop a request that changes state unless it is a POST, which Cacti's CSRF
+ * token covers. Same contract as csrf_require_post(), which older Cacti
+ * releases lack.
+ */
+function wmi_require_post(): void {
+	if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
+		header('Allow: POST');
+		http_response_code(405);
+
+		exit;
+	}
+}
+
+/**
  * Validates per-account WinRM settings before they are written to the account
  * record. Basic authentication must be explicitly paired with HTTPS.
  */

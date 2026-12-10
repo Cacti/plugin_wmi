@@ -165,6 +165,11 @@ $conf = $admin->post($pages['accounts'], ['action' => 'actions', 'drp_action' =>
 
 $out['acct_delete_confirm'] = ['code' => $conf['code'], 'lists_names' => strpos($conf['body'], 'e2e-acct-x1') !== false || strpos($conf['body'], 'e2e-acct-x2') !== false];
 
+// A delete sent by GET, as a link or an image would, changes nothing.
+$get = $admin->request($pages['accounts'], ['action' => 'actions', 'drp_action' => 1, 'selected_items' => serialize(array_map('strval', $ids))]);
+
+$out['acct_delete_get'] = ['code' => $get['code'], 'left' => (int) db_fetch_cell_prepared('SELECT COUNT(*) FROM wmi_user_accounts WHERE name LIKE ?', ['e2e-acct-x%'])];
+
 $del = $admin->post($pages['accounts'], ['action' => 'actions', 'drp_action' => 1, 'selected_items' => serialize(array_map('strval', $ids))], $page['token']);
 
 $out['acct_delete'] = ['code' => $del['code'], 'left' => (int) db_fetch_cell_prepared('SELECT COUNT(*) FROM wmi_user_accounts WHERE name LIKE ?', ['e2e-acct-x%'])];
@@ -218,6 +223,10 @@ $out['query_pager'] = $pager + ['total_matching' => (int) db_fetch_cell_prepared
 $ids  = array_column(db_fetch_assoc_prepared('SELECT id FROM wmi_wql_queries WHERE name IN (?, ?)', ['e2eq-page-6', 'e2eq-page-7']), 'id');
 $page = $admin->page($pages['queries']);
 $conf = $admin->post($pages['queries'], ['action' => 'actions', 'drp_action' => 1, 'chk_' . $ids[0] => 'on', 'chk_' . $ids[1] => 'on'], $page['token']);
+$get  = $admin->request($pages['queries'], ['action' => 'actions', 'drp_action' => 1, 'selected_items' => serialize(array_map('strval', $ids))]);
+
+$out['query_delete_get'] = ['code' => $get['code'], 'left' => (int) db_fetch_cell_prepared('SELECT COUNT(*) FROM wmi_wql_queries WHERE name IN (?, ?)', ['e2eq-page-6', 'e2eq-page-7'])];
+
 $del  = $admin->post($pages['queries'], ['action' => 'actions', 'drp_action' => 1, 'selected_items' => serialize(array_map('strval', $ids))], $page['token']);
 
 $out['query_delete'] = ['confirm_lists' => strpos($conf['body'], 'e2eq-page-6') !== false, 'left' => (int) db_fetch_cell_prepared('SELECT COUNT(*) FROM wmi_wql_queries WHERE name IN (?, ?)', ['e2eq-page-6', 'e2eq-page-7'])];
@@ -355,11 +364,17 @@ if ($hooks > 0) {
 
 	$page = $admin->page('host_templates.php', ['action' => 'edit', 'id' => $template]);
 
+	$get = $admin->request('host_templates.php', ['action' => 'item_add_wq', 'host_template_id' => $template, 'wmi_query_id' => $query]);
+	$out['hook_add_get'] = ['code' => $get['code'], 'linked' => (int) db_fetch_cell_prepared('SELECT COUNT(*) FROM host_template_wmi_query WHERE host_template_id = ?', [$template])];
+
 	$admin->post('host_templates.php', ['host_template_id' => $template, 'wmi_query_id' => $query], $page['token'], ['action' => 'item_add_wq']);
 	$out['hook_linked'] = (int) db_fetch_cell_prepared('SELECT COUNT(*) FROM host_template_wmi_query WHERE host_template_id = ? AND wmi_query_id = ?', [$template, $query]);
 
 	$edit = $admin->request('host_templates.php', ['action' => 'edit', 'id' => $template]);
 	$out['hook_edit_lists'] = strpos($edit['body'], 'e2eq-new') !== false;
+
+	$get = $admin->request('host_templates.php', ['action' => 'item_remove_wq', 'host_template_id' => $template, 'id' => $query]);
+	$out['hook_remove_get'] = ['code' => $get['code'], 'linked' => (int) db_fetch_cell_prepared('SELECT COUNT(*) FROM host_template_wmi_query WHERE host_template_id = ?', [$template])];
 
 	$admin->post('host_templates.php', ['host_template_id' => $template, 'id' => $query], $page['token'], ['action' => 'item_remove_wq']);
 	$out['hook_unlinked'] = (int) db_fetch_cell_prepared('SELECT COUNT(*) FROM host_template_wmi_query WHERE host_template_id = ?', [$template]);
