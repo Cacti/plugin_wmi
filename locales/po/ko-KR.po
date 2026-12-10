@@ -4,7 +4,19 @@
 # FIRST AUTHOR <EMAIL@ADDRESS>, YEAR.
 #
 msgid ""
-msgstr "Project-Id-Version: \nReport-Msgid-Bugs-To: developers@cacti.net\nPOT-Creation-Date: 2026-10-07 16:15-0400\nPO-Revision-Date: 2026-11-25 10:18+0000\nLast-Translator: Thomas Vincent <balder.infuser.6n@icloud.com>\nLanguage-Team: Korean <https://translate.cacti.net/projects/cacti/wmi/ko/>\nLanguage: ko-KR\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\nPlural-Forms: nplurals=1; plural=0;\nX-Generator: Weblate 5.11.4\n"
+msgstr ""
+"Project-Id-Version: \n"
+"Report-Msgid-Bugs-To: developers@cacti.net\n"
+"POT-Creation-Date: 2026-10-07 16:15-0400\n"
+"PO-Revision-Date: 2026-11-25 10:18+0000\n"
+"Last-Translator: Thomas Vincent <balder.infuser.6n@icloud.com>\n"
+"Language-Team: Korean <https://translate.cacti.net/projects/cacti/wmi/ko/>\n"
+"Language: ko-KR\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=1; plural=0;\n"
+"X-Generator: Weblate 5.11.4\n"
 
 #: includes/functions.php wmi_queries.php wmi_tools.php
 msgid "Queries"
@@ -120,6 +132,10 @@ msgid "Choose an account to use when Authenticating via WMI"
 msgstr "WMI를 통해 인증할 때 사용할 계정을 선택하십시오"
 
 #: setup.php
+msgid "Only users with the WMI Management permission can change this account. Changing the Hostname removes it."
+msgstr ""
+
+#: setup.php
 msgid "1 Process"
 msgstr "1 프로세스"
 
@@ -161,7 +177,9 @@ msgid "Use WinRM over HTTPS"
 msgstr "HTTPS를 통한 WinRM 사용"
 
 #: setup.php
-msgid "Default for accounts that inherit server settings. Configure and trust the target certificate; certificate checks are not disabled."
+#, fuzzy
+#| msgid "Default for accounts that inherit server settings. Configure and trust the target certificate; certificate checks are not disabled."
+msgid "Default for accounts that inherit server settings. A Linux Cacti server only supports HTTPS. The target certificate must be trusted; certificate checks are not disabled."
 msgstr "서버 설정을 상속하는 계정의 기본값입니다. 대상 인증서를 구성하고 신뢰하도록 설정하세요. 인증서 검사는 비활성화되지 않습니다."
 
 #: setup.php wmi_accounts.php
@@ -197,12 +215,14 @@ msgid "Misc"
 msgstr "기타"
 
 #: setup.php
-msgid "WMI Client (wmic) Path"
-msgstr "WMI 클라이언트(wmic) 경로"
+#, fuzzy
+#| msgid "WinRM Authentication"
+msgid "WinRM CA Certificate File"
+msgstr "WinRM 인증"
 
 #: setup.php
-msgid "The path to the wmic binary used to query Windows devices from a Linux Cacti server."
-msgstr "Linux Cacti 서버에서 Windows 장치를 쿼리하는 데 사용되는 wmic 바이너리의 경로입니다."
+msgid "Optional PEM file with the CA certificates that issued the WinRM HTTPS certificates of your Windows hosts. Leave blank to use the system trust store of the Cacti server."
+msgstr ""
 
 #: setup.php
 msgid "Associated WMI Queries"
@@ -290,7 +310,9 @@ msgid "WinRM Transport"
 msgstr "WinRM 전송 방식"
 
 #: wmi_accounts.php
-msgid "Choose whether this account inherits the server setting or uses HTTP or HTTPS."
+#, fuzzy
+#| msgid "Choose whether this account inherits the server setting or uses HTTP or HTTPS."
+msgid "Choose whether this account inherits the server setting or uses HTTP or HTTPS. A Linux Cacti server only supports HTTPS."
 msgstr "이 계정이 서버 설정을 상속할지 아니면 HTTP 또는 HTTPS를 사용할지 선택하세요."
 
 #: wmi_accounts.php
@@ -595,13 +617,13 @@ msgid "Microsoft Common WBEM Errors"
 msgstr "Microsoft 일반 WBEM 오류"
 
 #: wmi_tools.php
-msgid "Distributed COM Setup"
-msgstr "분산 COM 설정"
+msgid "WinRM Installation and Configuration"
+msgstr ""
 
 #: wmi_tools.php
 #, php-format
-msgid "For WMI to work the user account you are using must be granted Distributed COM permissions, and the Windows Firewall must be configured to allow Distributed COM communications.  You can find a real good document on this procedure at the following Link %s."
-msgstr "WMI가 작동하려면 사용 중인 사용자 계정에 Distributed COM 권한이 부여되어 있어야 하며, Windows 방화벽에서 Distributed COM 통신을 허용하도록 구성해야 합니다. 이 절차에 대한 자세한 문서는 다음 링크(%s)에서 확인할 수 있습니다."
+msgid "A Linux Cacti server queries Windows over WinRM (WS-Management) using HTTPS only. Each Windows host needs a WinRM HTTPS listener (port 5986 by default) with a certificate the Cacti server trusts, a firewall rule that allows it, and an account that may use WinRM and read the WMI namespace. See %s and the WinRM section of the plugin README."
+msgstr ""
 
 #: wmi_tools.php
 msgid "Host"
@@ -671,6 +693,19 @@ msgstr "장치: %s, 클래스: %s, 열: %s, 행: %s에 대한 WMI 쿼리 결과"
 #: wmi_tools.php
 msgid "Showing columns and first one or two rows of data."
 msgstr "열과 처음 한두 행의 데이터를 표시합니다."
+
+#~ msgid "WMI Client (wmic) Path"
+#~ msgstr "WMI 클라이언트(wmic) 경로"
+
+#~ msgid "The path to the wmic binary used to query Windows devices from a Linux Cacti server."
+#~ msgstr "Linux Cacti 서버에서 Windows 장치를 쿼리하는 데 사용되는 wmic 바이너리의 경로입니다."
+
+#~ msgid "Distributed COM Setup"
+#~ msgstr "분산 COM 설정"
+
+#, php-format
+#~ msgid "For WMI to work the user account you are using must be granted Distributed COM permissions, and the Windows Firewall must be configured to allow Distributed COM communications.  You can find a real good document on this procedure at the following Link %s."
+#~ msgstr "WMI가 작동하려면 사용 중인 사용자 계정에 Distributed COM 권한이 부여되어 있어야 하며, Windows 방화벽에서 Distributed COM 통신을 허용하도록 구성해야 합니다. 이 절차에 대한 자세한 문서는 다음 링크(%s)에서 확인할 수 있습니다."
 
 #, fuzzy
 #~ msgid "The Namespace for this Query."
