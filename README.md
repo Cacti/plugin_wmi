@@ -324,7 +324,8 @@ foreach ($ns in $Namespaces) {
 
 # 3. Service Control Manager: connect, enumerate, query status, read control (CC LC RP RC)
 $scm = (sc.exe sdshow scmanager | Where-Object { $_ -match '\S' }) -join ''
-$scm | Set-Content "$env:ProgramData\scmanager-before-cacti.sddl"   # keep a copy for undo
+$backup = "$env:ProgramData\scmanager-before-cacti.sddl"
+if (-not (Test-Path $backup)) { $scm | Set-Content $backup }   # keep the original once, for undo
 if ($scm -notmatch [regex]::Escape(";$sid)")) {
     $ace = "(A;;CCLCRPRC;;;$sid)"
     $new = if ($scm -match 'S:\(') { $scm -replace 'S:\(', "${ace}S:(" } else { $scm + $ace }
@@ -361,9 +362,11 @@ For domain-joined servers and workstations, Group Policy covers most steps:
   Security Settings > System Services > *Windows Remote Management (WS-Management)* = Automatic.
 - **Certificates**: a certificate template for computer autoenrollment
   (Server Authentication, subject alternative name = DNS name).
-- **HTTPS listener**: Group Policy's *Allow remote server management through
-  WinRM* only creates listeners for certificates that match the computer name.
-  Alternatively, run step 3's `New-Item WSMan:` command from a startup script.
+- **HTTPS listener (required)**: Group Policy's *Allow remote server
+  management through WinRM* configures the HTTP listener on 5985 only, which
+  Cacti does not use.  Create the HTTPS listener with step 3's
+  `New-Item -Path WSMan:\localhost\Listener -Transport HTTPS ...` command in a
+  computer startup script, after the certificate has been enrolled.
 - **Firewall**: Computer Configuration > Policies > Windows Settings >
   Security Settings > Windows Defender Firewall > inbound rule for TCP 5986
   from the Cacti server.
