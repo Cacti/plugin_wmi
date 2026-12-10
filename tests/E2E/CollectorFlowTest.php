@@ -59,6 +59,7 @@ describe('cache refresh against a real Cacti', function () {
 
 		expect($o['ok'])->toBeTrue();
 		expect($o['cbt'])->toBe('match');
+		expect($o['mic'])->toBe('valid');
 		expect($o['user'])->toBe('dom\\user');
 	});
 

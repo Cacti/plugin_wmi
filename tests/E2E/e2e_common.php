@@ -68,8 +68,11 @@ function wmi_e2e_boot(): void {
 
 	plugin_wmi_setup_tables();
 
+	// false marks a setting without a row; '' is a saved empty value (an unchecked box).
 	foreach (WMI_E2E_SETTINGS as $name) {
-		$GLOBALS['wmi_e2e']['saved'][$name] = db_fetch_cell_prepared('SELECT value FROM settings WHERE name = ?', [$name]) ?: false;
+		$row = db_fetch_row_prepared('SELECT value FROM settings WHERE name = ?', [$name]);
+
+		$GLOBALS['wmi_e2e']['saved'][$name] = is_array($row) && array_key_exists('value', $row) ? (string) $row['value'] : false;
 	}
 
 	$GLOBALS['wmi_e2e']['saved']['plugin_row_added'] = false;

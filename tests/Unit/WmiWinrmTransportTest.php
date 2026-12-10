@@ -47,6 +47,11 @@ function wmi_winrm_request(array $overrides = []): Wmi_Request {
 	return new Wmi_Request($values['hostname'], $values['username'], $values['password'], $values['namespace'], $values['query'], $values['separator'], $values['ssl'], $values['port'], $values['auth'], $values['counter']);
 }
 
+function wmi_winrm_envelope(string $body, bool $declaration = true): string {
+	return ($declaration ? '<?xml version="1.0" encoding="UTF-8"?>' : '') .
+		'<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope" xmlns:n="http://schemas.xmlsoap.org/ws/2004/09/enumeration" xmlns:w="http://schemas.dmtf.org/wbem/wsman/1/wsman.xsd"><s:Body>' . $body . '</s:Body></s:Envelope>';
+}
+
 function wmi_winrm_empty_response(): array {
 	return ['body' => '<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope" xmlns:n="http://schemas.xmlsoap.org/ws/2004/09/enumeration" xmlns:w="http://schemas.dmtf.org/wbem/wsman/1/wsman.xsd"><s:Body><n:EnumerateResponse><w:Items/><w:EndOfSequence/></n:EnumerateResponse></s:Body></s:Envelope>'];
 }
@@ -81,7 +86,7 @@ describe('NTLMv2 messages', function () {
 	]);
 	it('sends an LMv2 response and its own timestamp when the server sends none', function () {
 		$utf16     = fn (string $s): string => mb_convert_encoding($s, 'UTF-16LE', 'UTF-8');
-		$info      = pack('vv', 2, 12) . $utf16('Domain') . pack('vv', 0, 0);
+		$info      = pack('vv', 2, 12) . $utf16('Domain') . pack('vv', 6, 4) . pack('V', 0x3) . pack('vv', 0, 0);
 		$server    = hex2bin('0123456789abcdef');
 		$client    = str_repeat("\xaa", 8);
 		$before    = (int) ((microtime(true) + 11644473600) * 10000000);
@@ -98,6 +103,10 @@ describe('NTLMv2 messages', function () {
 		expect($timestamp - $before)->toBeLessThan(600000000);
 		expect(mb_convert_encoding($field(28), 'UTF-8', 'UTF-16LE'))->toBe('Domain');
 		expect(mb_convert_encoding($field(36), 'UTF-8', 'UTF-16LE'))->toBe('User');
+
+		// Without a server timestamp no MIC is sent, so its flag is cleared.
+		expect(unpack('V', $message, 32)['1'])->toBe(64);
+		expect(bin2hex(substr($field(20), 16 + 28 + 16, 8)))->toBe('0600040001000000');
 	});
 
 	it('hashes the certificate for the channel binding with its signature algorithm', function (string $digest, string $hash) {
@@ -204,6 +213,30 @@ describe('Winrm_Http_Transport request checks', function () {
 		'certificate' => [60, 'ERROR: The WinRM HTTPS certificate is not trusted'],
 		'other'       => [56, 'ERROR: WinRM request failed: detail'],
 	]);
+	it('fails a reply that is not the expected enumeration step or stops before its end', function (array $responses, string $error) {
+		$client    = new Wmi_Test_Winrm_Client($responses);
+		$transport = new Winrm_Http_Transport(10, 1048576, '', fn () => $client);
+
+		expect($transport->query(wmi_winrm_request()))->toBeFalse();
+		expect($transport->error())->toBe($error);
+	})->with([
+		'other operation'      => [[['body' => wmi_winrm_envelope('<n:ReleaseResponse/>')]], 'ERROR: WinRM did not answer with a WS-Enumeration EnumerateResponse'],
+		'no end and no context' => [[['body' => wmi_winrm_envelope('<n:EnumerateResponse><w:Items/></n:EnumerateResponse>')]], 'ERROR: WinRM stopped the enumeration before its end'],
+		'pull answered wrongly' => [[
+			['body' => wmi_winrm_envelope('<n:EnumerateResponse><n:EnumerationContext>c1</n:EnumerationContext><w:Items/></n:EnumerateResponse>')],
+			['body' => wmi_winrm_envelope('<n:EnumerateResponse><w:Items/><w:EndOfSequence/></n:EnumerateResponse>')],
+		], 'ERROR: WinRM did not answer with a WS-Enumeration PullResponse'],
+	]);
+
+	it('refuses a document type declaration hidden by a UTF-16 encoding', function () {
+		$xml       = '<?xml version="1.0" encoding="UTF-16"?><!DOCTYPE s:Envelope [<!ELEMENT x ANY>]>' . wmi_winrm_envelope('<n:EnumerateResponse><w:Items/><w:EndOfSequence/></n:EnumerateResponse>', false);
+		$client    = new Wmi_Test_Winrm_Client([['body' => "\xFF\xFE" . mb_convert_encoding($xml, 'UTF-16LE', 'UTF-8')]]);
+		$transport = new Winrm_Http_Transport(10, 1048576, '', fn () => $client);
+
+		expect($transport->query(wmi_winrm_request()))->toBeFalse();
+		expect($transport->error())->toBe('ERROR: WinRM returned a response that is not valid SOAP');
+	});
+
 	it('gives up before sending when no time is left', function () {
 		$client    = new Wmi_Test_Winrm_Client();
 		$transport = new Winrm_Http_Transport(0, 1048576, '', fn () => $client);
@@ -446,7 +479,7 @@ describe('Winrm_Http_Transport over HTTPS', function () {
 
 		$calls = wmi_fake_winrm_calls($this->server['dir']);
 
-		expect($calls[0])->toMatchArray(['event' => 'ntlm', 'ok' => true, 'cbt' => 'match']);
+		expect($calls[0])->toMatchArray(['event' => 'ntlm', 'ok' => true, 'cbt' => 'match', 'mic' => 'valid']);
 		expect(array_column(array_filter($calls, fn ($c) => $c['event'] === 'soap'), 'action'))->toBe(['Enumerate', 'Pull', 'Pull']);
 		expect(count(array_filter($calls, fn ($c) => $c['event'] === 'ntlm')))->toBe(1);
 	});

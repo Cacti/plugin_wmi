@@ -124,7 +124,7 @@ function fake_winrm_connection(string $dir, array $config, $connection, string $
 			$type  = strlen($token) >= 12 ? unpack('V', $token, 8)[1] : 0;
 
 			if ($type === 1) {
-				$challenge = fake_winrm_challenge();
+				$challenge = fake_winrm_challenge() + ['negotiate' => $token];
 
 				fake_winrm_reply($connection, 401, '', ['WWW-Authenticate: Negotiate ' . base64_encode($challenge['message'])]);
 
@@ -133,7 +133,7 @@ function fake_winrm_connection(string $dir, array $config, $connection, string $
 
 			$verdict = $type === 3 && $challenge !== null ? fake_winrm_verify($dir, $users, $token, $challenge) : ['ok' => false, 'cbt' => null, 'user' => null];
 
-			fake_winrm_record($dir, ['event' => 'ntlm', 'local' => $local, 'ok' => $verdict['ok'], 'cbt' => $verdict['cbt'], 'user' => $verdict['user']]);
+			fake_winrm_record($dir, ['event' => 'ntlm', 'local' => $local, 'ok' => $verdict['ok'], 'cbt' => $verdict['cbt'], 'mic' => $verdict['mic'] ?? null, 'user' => $verdict['user']]);
 
 			if (!$verdict['ok']) {
 				fake_winrm_reply($connection, 401, '', ['WWW-Authenticate: Negotiate']);
@@ -251,10 +251,10 @@ function fake_winrm_users(string $dir): array {
  * the NTProofStr from the account's password and compare. Also report whether
  * the channel binding matches this server's certificate.
  *
- * @param array<string, string>                     $users
- * @param array{message: string, challenge: string} $challenge
+ * @param array<string, string>                                         $users
+ * @param array{message: string, challenge: string, negotiate: string} $challenge
  *
- * @return array{ok: bool, cbt: ?string, user: ?string}
+ * @return array{ok: bool, cbt: ?string, user: ?string, mic?: string}
  */
 function fake_winrm_verify(string $dir, array $users, string $token, array $challenge): array {
 	$field = function (int $offset) use ($token): string {
@@ -293,6 +293,7 @@ function fake_winrm_verify(string $dir, array $users, string $token, array $chal
 
 	// AV pairs start after the 28-byte blob header.
 	$cbt    = 'absent';
+	$mic    = 'absent';
 	$offset = 28;
 
 	while ($offset + 4 <= strlen($blob)) {
@@ -300,6 +301,14 @@ function fake_winrm_verify(string $dir, array $users, string $token, array $chal
 
 		if ($id === 0) {
 			break;
+		}
+
+		if ($id === 0x0006 && (unpack('V', substr($blob, $offset + 4, 4))[1] & 0x2)) {
+			$session = hash_hmac('md5', $proof, $ntowf, true);
+			$zeroed  = substr_replace($token, str_repeat("\0", 16), 72, 16);
+			$want    = hash_hmac('md5', $challenge['negotiate'] . $challenge['message'] . $zeroed, $session, true);
+
+			$mic = hash_equals($want, substr($token, 72, 16)) ? 'valid' : 'invalid';
 		}
 
 		if ($id === 0x000A) {
@@ -315,7 +324,7 @@ function fake_winrm_verify(string $dir, array $users, string $token, array $chal
 		$offset += 4 + $len;
 	}
 
-	return ['ok' => $ok && $cbt !== 'mismatch', 'cbt' => $cbt, 'user' => $ok ? $account : null];
+	return ['ok' => $ok && $cbt !== 'mismatch' && $mic !== 'invalid', 'cbt' => $cbt, 'mic' => $mic, 'user' => $ok ? $account : null];
 }
 
 /**

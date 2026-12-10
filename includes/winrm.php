@@ -148,7 +148,8 @@ final class Winrm_Curl_Client implements Winrm_Http_Client {
 /**
  * NTLMv2 (MS-NLMP) messages for HTTP Negotiate authentication. Only the
  * authentication exchange is implemented; WinRM over HTTPS does not need NTLM
- * message signing or sealing, so no session key is negotiated.
+ * message signing or sealing, so no key is exchanged. The session base key is
+ * derived only to compute the message integrity code (MIC).
  */
 final class Winrm_Ntlm {
 	private const NEGOTIATE_UNICODE        = 0x00000001;
@@ -166,6 +167,7 @@ final class Winrm_Ntlm {
 		self::NEGOTIATE_TARGET_INFO | self::NEGOTIATE_128 | self::NEGOTIATE_56;
 
 	private const AV_EOL              = 0x0000;
+	private const AV_FLAGS            = 0x0006;
 	private const AV_TIMESTAMP        = 0x0007;
 	private const AV_CHANNEL_BINDINGS = 0x000A;
 
@@ -177,7 +179,7 @@ final class Winrm_Ntlm {
 	/**
 	 * Parse a CHALLENGE_MESSAGE (type 2).
 	 *
-	 * @return array{flags: int, challenge: string, target_info: string}|null
+	 * @return array{flags: int, challenge: string, target_info: string, message: string}|null
 	 */
 	public static function parse_challenge(string $message): ?array {
 		if (strlen($message) < 48 || substr($message, 0, 8) !== "NTLMSSP\0" || unpack('V', $message, 8)[1] !== 2) {
@@ -195,6 +197,7 @@ final class Winrm_Ntlm {
 			'flags'       => $flags,
 			'challenge'   => substr($message, 24, 8),
 			'target_info' => (string) substr($message, $info['offset'], $info['len']),
+			'message'     => $message,
 		];
 	}
 
@@ -262,9 +265,11 @@ final class Winrm_Ntlm {
 	}
 
 	/**
-	 * Build the AUTHENTICATE_MESSAGE (type 3).
+	 * Build the AUTHENTICATE_MESSAGE (type 3). When the server sends a
+	 * timestamp the message carries a MIC over all three messages, flagged in
+	 * MsvAvFlags, as MS-NLMP requires of clients in that case.
 	 *
-	 * @param array{flags: int, challenge: string, target_info: string} $challenge
+	 * @param array{flags: int, challenge: string, target_info: string, message?: string} $challenge
 	 */
 	public static function authenticate_message(array $challenge, string $account, string $password, ?string $channel_binding = null, ?string $client_challenge = null, ?string $timestamp = null): string {
 		[$user, $domain] = self::split_user($account);
@@ -276,6 +281,14 @@ final class Winrm_Ntlm {
 
 		if ($channel_binding !== null) {
 			$pairs[self::AV_CHANNEL_BINDINGS] = $channel_binding;
+		}
+
+		// Bit 0x2 announces a MIC; claim it only when one is sent.
+		$av_flags = isset($pairs[self::AV_FLAGS]) ? unpack('V', str_pad($pairs[self::AV_FLAGS], 4, "\0"))[1] : 0;
+		$av_flags = $has_timestamp ? $av_flags | 0x2 : $av_flags & ~0x2;
+
+		if ($has_timestamp || isset($pairs[self::AV_FLAGS])) {
+			$pairs[self::AV_FLAGS] = pack('V', $av_flags);
 		}
 
 		$target_info = '';
@@ -295,7 +308,7 @@ final class Winrm_Ntlm {
 		$flags   = ($challenge['flags'] & self::CLIENT_FLAGS) | self::NEGOTIATE_UNICODE | self::NEGOTIATE_NTLM;
 		$flags  &= ~self::NEGOTIATE_OEM;
 		$fields  = [self::utf16($domain), self::utf16($user), '', $lm, $nt, ''];
-		$offset  = 64;
+		$offset  = $has_timestamp ? 88 : 64;
 		$headers = [];
 		$payload = '';
 
@@ -305,10 +318,19 @@ final class Winrm_Ntlm {
 			$offset   += strlen($field);
 		}
 
-		// Field order on the wire: LM, NT, domain, user, workstation, session key.
-		return "NTLMSSP\0" . pack('V', 3) .
+		// Field order on the wire: LM, NT, domain, user, workstation, session key;
+		// with a MIC, an (empty) version and the MIC follow the flags.
+		$message = "NTLMSSP\0" . pack('V', 3) .
 			$headers[3] . $headers[4] . $headers[0] . $headers[1] . $headers[2] . $headers[5] .
-			pack('V', $flags) . $payload;
+			pack('V', $flags) . ($has_timestamp ? str_repeat("\0", 24) : '') . $payload;
+
+		if ($has_timestamp) {
+			$session_key = hash_hmac('md5', substr($nt, 0, 16), $ntowf, true);
+			$mic         = hash_hmac('md5', self::negotiate_message() . ($challenge['message'] ?? '') . $message, $session_key, true);
+			$message     = substr_replace($message, $mic, 72, 16);
+		}
+
+		return $message;
 	}
 
 	/**
@@ -522,9 +544,10 @@ final class Winrm_Http_Transport implements Wmi_Transport {
 		$body = '<n:Enumerate><w:OptimizeEnumeration/><w:MaxElements>' . self::PAGE_SIZE . '</w:MaxElements>' .
 			'<w:Filter Dialect="' . self::DIALECT_WQL . '">' . $this->xml($request->query) . '</w:Filter></n:Enumerate>';
 
-		$items   = [];
-		$context = null;
-		$message = $this->envelope($url, $resource_uri, self::ACTION_ENUMERATE, $body);
+		$items    = [];
+		$context  = null;
+		$expected = 'EnumerateResponse';
+		$message  = $this->envelope($url, $resource_uri, self::ACTION_ENUMERATE, $body);
 
 		while (true) {
 			$document = $this->call($request, $url, $message);
@@ -533,19 +556,36 @@ final class Winrm_Http_Transport implements Wmi_Transport {
 				return false;
 			}
 
-			$xpath = $this->xpath($document);
+			$xpath    = $this->xpath($document);
+			$response = '/s:Envelope/s:Body/n:' . $expected;
+			$found    = $xpath->query($response);
 
-			foreach ($xpath->query('/s:Envelope/s:Body/*/w:Items/* | /s:Envelope/s:Body/*/n:Items/*') ?: [] as $item) {
+			// Only a complete enumeration may stand for the device's data: an empty
+			// result clears the cache, so anything else is an error.
+			if ($found === false || $found->length !== 1) {
+				$this->error = 'ERROR: WinRM did not answer with a WS-Enumeration ' . $expected;
+
+				return false;
+			}
+
+			foreach ($xpath->query($response . '/w:Items/* | ' . $response . '/n:Items/*') ?: [] as $item) {
 				if ($item instanceof DOMElement) {
 					$items[] = $item;
 				}
 			}
 
-			$end     = $xpath->query('/s:Envelope/s:Body/*/w:EndOfSequence | /s:Envelope/s:Body/*/n:EndOfSequence');
-			$context = trim((string) $xpath->evaluate('string(/s:Envelope/s:Body/*/n:EnumerationContext)'));
+			$end      = $xpath->query($response . '/w:EndOfSequence | ' . $response . '/n:EndOfSequence');
+			$context  = trim((string) $xpath->evaluate('string(' . $response . '/n:EnumerationContext)'));
+			$expected = 'PullResponse';
 
-			if (($end !== false && $end->length > 0) || $context === '') {
+			if ($end !== false && $end->length > 0) {
 				break;
+			}
+
+			if ($context === '') {
+				$this->error = 'ERROR: WinRM stopped the enumeration before its end';
+
+				return false;
 			}
 
 			$message = $this->envelope(
@@ -779,7 +819,8 @@ final class Winrm_Http_Transport implements Wmi_Transport {
 		libxml_clear_errors();
 		libxml_use_internal_errors($previous);
 
-		return $loaded ? $document : null;
+		// The byte check above cannot see a DOCTYPE in UTF-16 or another encoding.
+		return $loaded && $document->doctype === null ? $document : null;
 	}
 
 	private function xpath(DOMDocument $document): DOMXPath {
