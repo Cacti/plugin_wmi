@@ -178,75 +178,213 @@ HTTPS).
 
 ## WinRM setup for a Linux Cacti server
 
-A Linux Cacti server reaches each Windows device over WinRM HTTPS.  Do the
-steps below once per device (or once through Group Policy), then once on the
-Cacti server.  Commands run in an elevated PowerShell on the Windows device
-unless noted.
+A Linux Cacti server reaches each Windows server or workstation over WinRM
+HTTPS.  Do steps 1 to 5 on every Windows device (or roll them out with Group
+Policy, see [Rolling out to many domain computers](#rolling-out-to-many-domain-computers)),
+then step 6 once on the Cacti server.  Every command below runs in an
+**elevated PowerShell** (Run as Administrator) on the Windows device unless
+noted.  The commands were checked against Windows 11 with a non-administrative
+account.
 
-### 1. Give the device a certificate
+### 1. Choose or create the account
 
-The listener needs a certificate whose subject or subject alternative name is
-the name Cacti uses for the device (the Device's Hostname field), with the
-Server Authentication purpose.
+Use a dedicated account for Cacti that is **not** an administrator; step 4
+grants exactly the rights it needs.
 
-- **With an enterprise CA** (recommended): enroll a computer certificate
-  (for example through Active Directory Certificate Services autoenrollment)
-  that contains the device's fully qualified name.
-- **Without a CA**: create a self-signed certificate.  Use every name and
-  address Cacti may use for the device:
+- **Local account** (workgroup computers, or one account per computer).
+  Create it on each Windows device:
 
   ```powershell
-  $cert = New-SelfSignedCertificate -DnsName 'winsrv1.example.com','winsrv1' `
+  $password = Read-Host -AsSecureString 'Password for the Cacti WMI account'
+  New-LocalUser -Name 'cacti-wmi' -Password $password `
+      -PasswordNeverExpires -AccountNeverExpires `
+      -Description 'Cacti WMI collector (WinRM)'
+  $Account = "$env:COMPUTERNAME\cacti-wmi"
+  ```
+
+  In Cacti, enter the user name as `cacti-wmi` (or `COMPUTERNAME\cacti-wmi`)
+  and use **Negotiate**, or **Basic** if you enable it in step 3.
+
+- **Domain account** (domain-joined computers).  Create it once, for example
+  with the ActiveDirectory module on a management host or a domain
+  controller:
+
+  ```powershell
+  New-ADUser -Name 'svc-cacti-wmi' -SamAccountName 'svc-cacti-wmi' `
+      -UserPrincipalName 'svc-cacti-wmi@example.com' `
+      -AccountPassword (Read-Host -AsSecureString 'Password') `
+      -Enabled $true -PasswordNeverExpires $true `
+      -Description 'Cacti WMI collector (WinRM)'
+  ```
+
+  Then, on each Windows device, refer to it as:
+
+  ```powershell
+  $Account = 'EXAMPLE\svc-cacti-wmi'
+  ```
+
+  In Cacti, enter `svc-cacti-wmi@EXAMPLE.COM` for **Kerberos** (preferred), or
+  `EXAMPLE\svc-cacti-wmi` for **Negotiate**.  A domain group (for example
+  `EXAMPLE\Cacti WMI Readers`) works everywhere `$Account` is used below, so
+  you can grant the group once and manage membership in Active Directory.
+
+### 2. Give the device a certificate
+
+The listener needs a certificate whose subject alternative names include the
+name Cacti uses for the device (its Hostname field), with the Server
+Authentication purpose.
+
+- **With an enterprise CA** (recommended for domains): enroll a computer
+  certificate containing the device's fully qualified name, for example
+  through Active Directory Certificate Services autoenrollment, and trust that
+  CA on the Cacti server in step 6.
+- **Without a CA**: create a self-signed certificate that lists every name and
+  address Cacti may use for the device, and export it for the Cacti server:
+
+  ```powershell
+  $cert = New-SelfSignedCertificate -Subject 'CN=winsrv1.example.com' `
+      -TextExtension @('2.5.29.17={text}DNS=winsrv1.example.com&DNS=winsrv1&IPAddress=192.0.2.10',
+                       '2.5.29.37={text}1.3.6.1.5.5.7.3.1') `
       -CertStoreLocation Cert:\LocalMachine\My -KeyExportPolicy NonExportable `
       -NotAfter (Get-Date).AddYears(5)
   Export-Certificate -Cert $cert -FilePath C:\winsrv1-winrm.cer
   ```
 
-  Copy `winsrv1-winrm.cer` to the Cacti server for step 5.
+  Leave out the `IPAddress=` part if Cacti uses names only.  Copy
+  `winsrv1-winrm.cer` to the Cacti server.
 
-### 2. Create the HTTPS listener and open the firewall
+### 3. Start WinRM, create the HTTPS listener and open the firewall
 
 ```powershell
-# Use the thumbprint of the certificate from step 1
-$thumb = (Get-ChildItem Cert:\LocalMachine\My |
-    Where-Object { $_.Subject -eq 'CN=winsrv1.example.com' }).Thumbprint
-Enable-PSRemoting -SkipNetworkProfileCheck -Force
+# $cert from step 2, or look an enrolled certificate up by name:
+# $cert = Get-ChildItem Cert:\LocalMachine\My | Where-Object { $_.DnsNameList -contains 'winsrv1.example.com' }
+Set-Service WinRM -StartupType Automatic
+Start-Service WinRM
+
 New-Item -Path WSMan:\localhost\Listener -Transport HTTPS -Address * `
-    -CertificateThumbPrint $thumb -Force
-New-NetFirewallRule -DisplayName 'WinRM HTTPS (Cacti)' -Direction Inbound `
-    -Protocol TCP -LocalPort 5986 -RemoteAddress <cacti-server-ip> -Action Allow
+    -CertificateThumbPrint $cert.Thumbprint -Force
+
+# Allow only the Cacti server (or its subnet) to reach the listener
+New-NetFirewallRule -Name 'Cacti-WinRM-HTTPS' -DisplayName 'WinRM HTTPS (Cacti)' `
+    -Direction Inbound -Protocol TCP -LocalPort 5986 `
+    -RemoteAddress 192.0.2.50 -Action Allow
 ```
 
-`winrm quickconfig -transport:https` does the same when a suitable
-certificate is already installed.  Check the result with
-`winrm enumerate winrm/config/listener`.
+Authentication settings on the device:
 
-### 3. Choose the authentication
-
-| Account type | Authentication | Device settings |
+| Account | Cacti authentication | Device setting |
 | --- | --- | --- |
-| Domain account | **Kerberos** (preferred) or **Negotiate** | Nothing extra; both are enabled by default. |
-| Local account | **Negotiate** | Nothing extra for the built-in Administrator.  For other local administrators, remote UAC filtering applies: grant the WMI rights in step 4, or set `LocalAccountTokenFilterPolicy`. |
-| Local account | **Basic** | `Set-Item WSMan:\localhost\Service\Auth\Basic $true` |
+| Domain | **Kerberos** (preferred) or **Negotiate** | Nothing; both are on by default. |
+| Local | **Negotiate** | Nothing; on by default. |
+| Local | **Basic** | `Set-Item WSMan:\localhost\Service\Auth\Basic $true` |
 
-Leave `AllowUnencrypted` off; this client never needs it.  Extended
-Protection (`CbtHardeningLevel` Strict) is supported.
+Leave `AllowUnencrypted` off; this client never needs it.  Extended Protection
+is supported, so you may harden channel binding:
+`Set-Item WSMan:\localhost\Service\Auth\CbtHardeningLevel Strict`.
 
-### 4. Let the account read WMI without being an administrator
+Check the result with `winrm enumerate winrm/config/listener`.  The HTTP
+listener on 5985 that `Enable-PSRemoting` or `winrm quickconfig` may have
+created is not used by Cacti.
 
-A least-privilege account needs to connect to WinRM and read the WMI
-namespaces your queries use:
+### 4. Grant the account access
 
-1. Add the account to the device's **Remote Management Users** group (or the
-   domain group you use for it through Group Policy).
-2. Run `wmimgmt.msc`, open **WMI Control > Properties > Security**, select
-   `Root\CIMV2` (and any other namespace your queries use), click
-   **Security**, add the account and allow **Enable Account** and
-   **Remote Enable**.  Apply to the namespace and its subnamespaces.
-3. Performance classes (`Win32_PerfFormattedData_*`) also need the account in
-   the **Performance Monitor Users** group.
+The account needs four things.  The script below grants all of them for
+`$Account` from step 1; run it on every Windows device (Group Policy can run
+it as a startup script).
 
-### 5. Prepare the Cacti server
+| Right | Why | Without it |
+| --- | --- | --- |
+| Member of **Remote Management Users** | Connect to WinRM | `HTTP 401` or access denied |
+| **Enable Account** and **Remote Enable** on each WMI namespace queried | Read WMI over WinRM | `The WMI service returned an 'access denied' error` |
+| Member of **Performance Monitor Users** | Read `Win32_PerfFormattedData_*` | The query **succeeds with no rows** |
+| Read access to the **Service Control Manager** | Read `Win32_Service` | `access denied` for service queries |
+
+```powershell
+# $Account: 'COMPUTERNAME\cacti-wmi' (local) or 'EXAMPLE\svc-cacti-wmi' / 'EXAMPLE\Cacti WMI Readers' (domain)
+$Namespaces = @('root/cimv2')   # add others your queries use, e.g. 'root/StandardCimv2'
+
+$sid = (New-Object Security.Principal.NTAccount($Account)).Translate(
+    [Security.Principal.SecurityIdentifier]).Value
+
+# 1. WinRM and performance counter access
+Add-LocalGroupMember -Group 'Remote Management Users'   -Member $Account -ErrorAction SilentlyContinue
+Add-LocalGroupMember -Group 'Performance Monitor Users' -Member $Account -ErrorAction SilentlyContinue
+
+# 2. WMI namespaces: Enable Account (CC) + Remote Enable (WP), inherited by subnamespaces (CI)
+foreach ($ns in $Namespaces) {
+    $sd   = (Invoke-CimMethod -Namespace $ns -ClassName __SystemSecurity -MethodName GetSD).SD
+    $sddl = (Invoke-CimMethod -Namespace root/cimv2 -ClassName Win32_SecurityDescriptorHelper `
+                -MethodName BinarySDToSDDL -Arguments @{ BinarySD = $sd }).SDDL
+    if ($sddl -notmatch [regex]::Escape(";$sid)")) {
+        $bin = (Invoke-CimMethod -Namespace root/cimv2 -ClassName Win32_SecurityDescriptorHelper `
+                   -MethodName SDDLToBinarySD -Arguments @{ SDDL = $sddl + "(A;CI;CCWP;;;$sid)" }).BinarySD
+        Invoke-CimMethod -Namespace $ns -ClassName __SystemSecurity -MethodName SetSD -Arguments @{ SD = $bin }
+    }
+}
+
+# 3. Service Control Manager: connect, enumerate, query status, read control (CC LC RP RC)
+$scm = (sc.exe sdshow scmanager | Where-Object { $_ -match '\S' }) -join ''
+$scm | Set-Content "$env:ProgramData\scmanager-before-cacti.sddl"   # keep a copy for undo
+if ($scm -notmatch [regex]::Escape(";$sid)")) {
+    $ace = "(A;;CCLCRPRC;;;$sid)"
+    $new = if ($scm -match 'S:\(') { $scm -replace 'S:\(', "${ace}S:(" } else { $scm + $ace }
+    sc.exe sdset scmanager $new
+}
+```
+
+`Win32_Service` then returns the services whose own permissions let the
+account read them; Windows hides the rest from non-administrators.  If you need
+every service, use an administrative account for that query, keeping in mind
+that its password is stored in Cacti.
+
+The graphical equivalent of step 2 is `wmimgmt.msc` > **WMI Control** >
+**Properties** > **Security** > select the namespace > **Security** > add the
+account > allow **Enable Account** and **Remote Enable** > **Advanced** >
+apply to **This namespace and subnamespaces**.
+
+### 5. Check from Windows (optional)
+
+From another Windows computer, as the Cacti account:
+
+```powershell
+$cred = Get-Credential   # the Cacti account
+Test-WSMan -ComputerName winsrv1.example.com -UseSSL -Authentication Negotiate -Credential $cred
+Get-CimInstance -CimSession (New-CimSession -ComputerName winsrv1.example.com -Credential $cred `
+    -SessionOption (New-CimSessionOption -UseSsl)) -ClassName Win32_OperatingSystem
+```
+
+### Rolling out to many domain computers
+
+For domain-joined servers and workstations, Group Policy covers most steps:
+
+- **WinRM service**: Computer Configuration > Policies > Windows Settings >
+  Security Settings > System Services > *Windows Remote Management (WS-Management)* = Automatic.
+- **Certificates**: a certificate template for computer autoenrollment
+  (Server Authentication, subject alternative name = DNS name).
+- **HTTPS listener**: Group Policy's *Allow remote server management through
+  WinRM* only creates listeners for certificates that match the computer name.
+  Alternatively, run step 3's `New-Item WSMan:` command from a startup script.
+- **Firewall**: Computer Configuration > Policies > Windows Settings >
+  Security Settings > Windows Defender Firewall > inbound rule for TCP 5986
+  from the Cacti server.
+- **Groups**: Computer Configuration > Preferences > Control Panel Settings >
+  Local Users and Groups: add `EXAMPLE\Cacti WMI Readers` to *Remote
+  Management Users* and *Performance Monitor Users*.
+- **WMI namespace and Service Control Manager rights**: there is no Group
+  Policy setting for these, so deploy step 4's script as a computer startup
+  script (it skips work already done).
+
+### Undo
+
+```powershell
+Remove-NetFirewallRule -Name 'Cacti-WinRM-HTTPS'
+Get-ChildItem WSMan:\localhost\Listener | Where-Object { $_.Keys -contains 'Transport=HTTPS' } | Remove-Item -Recurse
+sc.exe sdset scmanager (Get-Content "$env:ProgramData\scmanager-before-cacti.sddl")
+Remove-LocalGroupMember -Group 'Remote Management Users','Performance Monitor Users' -Member $Account
+# WMI namespaces: remove the account in wmimgmt.msc (step 4)
+Remove-LocalUser -Name 'cacti-wmi'   # local account only
+```
+### 6. Prepare the Cacti server
 
 1. Trust the device certificates.  Either add the issuing CA (or each
    self-signed certificate) to the system trust store:
@@ -283,7 +421,7 @@ namespaces your queries use:
    Authentication**, pick it on each Device, and run a query from
    **Console > Utilities > WMI Query Tool** to confirm the setup.
 
-From the Cacti server, `curl -sS -o /dev/null -w '%{http_code}\n' -X POST
+From the Cacti server, `curl -sS -o /dev/null -w '%{http_code}\n' -d ''
 https://winsrv1.example.com:5986/wsman` (add `--cacert <file>` when you use
 the CA file setting) prints `401` when the listener is reachable and its
 certificate is trusted.
@@ -293,12 +431,14 @@ certificate is trusted.
 | Message | Cause and fix |
 | --- | --- |
 | `WinRM from a Linux Cacti server requires HTTPS` | The account or the Settings default selects HTTP.  Select HTTPS. |
-| `The WinRM HTTPS certificate is not trusted or does not match the host name` | Trust the issuing CA (step 5) and make the Device Hostname match a name in the certificate. |
-| `Unable to connect to WinRM over HTTPS` | No HTTPS listener, a firewall in the way, or the wrong port (step 2). |
+| `The WinRM HTTPS certificate is not trusted or does not match the host name` | Trust the issuing CA (step 6) and make the Device Hostname match a name in the certificate. |
+| `Unable to connect to WinRM over HTTPS` | No HTTPS listener, a firewall in the way (a dropping firewall shows `Connection timed out`), or the wrong port (step 3). |
 | `WinRM authentication failed (HTTP 401) using Negotiate` | Wrong user name or password, the account may not use WinRM (step 4), or NTLM is restricted by policy (use Kerberos). |
 | `WinRM authentication failed (HTTP 401) using Kerberos` | No ticket for the device: use the fully qualified name, check `/etc/krb5.conf` and PHP curl's GSS-API support. |
 | `Kerberos login failed: ...` | The `kinit` error for the account, such as a wrong password or an unknown realm. |
-| `WinRM request failed (HTTP 500): WinRM fault: Access denied` | The account lacks WMI namespace rights (step 4). |
+| `WinRM fault: ... The WMI service returned an 'access denied' error` | The account lacks WMI namespace rights or, for `Win32_Service`, Service Control Manager access (step 4). |
+| A performance query succeeds with no rows | The account is not in Performance Monitor Users (step 4). |
+| `WMI account is not confirmed for this hostname` | The Device's hostname changed after a WMI manager assigned its account; a user with WMI Management must save the Device. |
 | `WinRM fault: Invalid class` or `Invalid namespace` | The class or namespace does not exist on that Windows version. |
 | `WinRM did not respond within 120 seconds` | The device or the query is too slow; narrow the query. |
 
@@ -408,7 +548,11 @@ Authentication Account**, and the account is bound to the hostname the Device
 had when they saved it.  If the hostname changes afterwards, by the Device page,
 Cacti's bulk **Change Device Options** or any other route, the collector skips
 the Device and logs `WMI account is not confirmed for this hostname` until a
-user with WMI Management saves the Device again.  This keeps a user who can only
+user with WMI Management saves the Device again.  A WMI manager's bulk
+**Change Device Options** that sets the account or the hostname confirms each
+selected Device's account for its resulting hostname; the same bulk change by
+anyone else does not.  The script-server scripts also refuse to send a
+Device's account to any host other than the confirmed one.  This keeps a user who can only
 edit Devices from sending stored credentials to a host of their choosing.
 Accounts assigned before 2.0 are confirmed for their current hostname by the
 upgrade.  The poller needs the host password

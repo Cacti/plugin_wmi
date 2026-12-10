@@ -69,6 +69,7 @@ function plugin_wmi_install() {
 	api_plugin_register_hook('wmi', 'device_template_top',    'wmi_device_template_top',    'setup.php');
 	api_plugin_register_hook('wmi', 'device_edit_pre_bottom', 'wmi_device_edit_pre_bottom', 'setup.php');
 	api_plugin_register_hook('wmi', 'api_device_new',         'wmi_api_device_new',         'setup.php');
+	api_plugin_register_hook('wmi', 'device_action_bottom',   'wmi_device_action_bottom',   'setup.php');
 
 	api_plugin_register_realm('wmi', 'wmi_accounts.php,wmi_queries.php,wmi_tools.php', __('WMI Management', 'wmi'), 1);
 
@@ -171,6 +172,9 @@ function plugin_wmi_upgrade() {
 	plugin_wmi_setup_tables();
 	plugin_wmi_migrate_settings();
 	wmi_prune_files();
+
+	// 2.0 binds bulk WMI account changes made by WMI managers.
+	api_plugin_register_hook('wmi', 'device_action_bottom', 'wmi_device_action_bottom', 'setup.php', true);
 
 	return true;
 }
@@ -477,6 +481,33 @@ function wmi_config_form() {
 		'default'       => 0,
 		'array'         => $acc,
 	];
+}
+
+/**
+ * Hook implementation for Cacti's 'device_action_bottom' filter, called after
+ * a bulk device action has run (and passed Cacti's POST/CSRF checks). Bulk
+ * Change Device Options writes host columns without the 'api_device_save'
+ * hook, so when a WMI manager sets the WMI account or the hostname that way,
+ * bind each selected device's account to its resulting hostname. Bulk changes
+ * by anyone else bind nothing, so a moved hostname stays unconfirmed.
+ *
+ * @param array $data [drp_action, selected device ids]
+ *
+ * @return array The unmodified $data.
+ */
+function wmi_device_action_bottom($data) {
+	[$action, $devices] = array_values((array) $data) + [null, []];
+
+	if ((string) $action === '4' && is_array($devices) && wmi_may_assign_accounts() && (isset_request_var('t_wmi_account') || isset_request_var('t_hostname'))) {
+		foreach ($devices as $device) {
+			db_execute_prepared("UPDATE host
+				SET wmi_account_host = IF(wmi_account > 0, hostname, '')
+				WHERE id = ?",
+				[(int) $device]);
+		}
+	}
+
+	return $data;
 }
 
 /**

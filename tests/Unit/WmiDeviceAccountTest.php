@@ -79,6 +79,29 @@ it('gives a new device no account unless a WMI manager picks one', function () {
 	expect(wmi_device_saved(['id' => 0, 'hostname' => 'new.example.com']))->toBe([0, '']);
 });
 
+it('binds bulk account or hostname changes made by a WMI manager, and only those', function (bool $manager, string $action, array $request, int $updates) {
+	$GLOBALS['__test_db_calls']   = [];
+	$GLOBALS['__test_request']    = $request;
+	$GLOBALS['__test_realm_auth'] = ['wmi_accounts.php' => $manager];
+
+	expect(wmi_device_action_bottom([$action, ['5', '6']]))->toBe([$action, ['5', '6']]);
+
+	$binds = array_values(array_filter($GLOBALS['__test_db_calls'], fn ($call) => str_contains($call['sql'], 'wmi_account_host')));
+
+	expect($binds)->toHaveCount($updates);
+
+	if ($updates > 0) {
+		expect($binds[0]['params'])->toBe([5]);
+		expect($binds[1]['params'])->toBe([6]);
+	}
+})->with([
+	'manager sets the account'      => [true, '4', ['t_wmi_account' => 'on', 'wmi_account' => '3'], 2],
+	'manager moves the hostname'    => [true, '4', ['t_hostname' => 'on', 'hostname' => 'new.example.com'], 2],
+	'manager changes other fields'  => [true, '4', ['t_snmp_community' => 'on'], 0],
+	'device editor moves hostname'  => [false, '4', ['t_hostname' => 'on', 'hostname' => 'evil.example.net'], 0],
+	'another bulk action'           => [true, '2', ['t_wmi_account' => 'on'], 0],
+]);
+
 it('registers the account field only for WMI managers so bulk device changes cannot set it', function () {
 	global $fields_host_edit;
 

@@ -425,4 +425,25 @@ $out['bulk'] = [
 	'winrm_calls'   => count(wmi_e2e_winrm_calls()),
 ];
 
+// A WMI manager's bulk assignment binds the account to the device's hostname.
+$admin_page = $admin->page('host.php');
+$admin->post('host.php', ['action' => 'actions', 'drp_action' => 4, 'selected_items' => serialize([(string) $free]), 't_wmi_account' => 'on', 'wmi_account' => $account], $admin_page['token']);
+wmi_e2e_answer($result);
+
+$manager_error   = null;
+$manager_refresh = wmi_e2e_quiet(function () use ($free, $bulkq, &$manager_error) {
+	return run_store_wmi_query($free, $bulkq, null, $manager_error);
+});
+
+$edit_form = $admin->request('host.php', ['action' => 'edit', 'id' => $free]);
+
+$out['bulk_manager'] = [
+	'account' => (int) db_fetch_cell_prepared('SELECT wmi_account FROM host WHERE id = ?', [$free]),
+	'bound'   => db_fetch_cell_prepared('SELECT wmi_account_host FROM host WHERE id = ?', [$free]),
+	'refresh' => $manager_refresh,
+	'error'   => $manager_error,
+	'local'   => preg_replace('/:\d+$/', '', (string) (wmi_e2e_last_soap()['local'] ?? '')),
+	'field'   => strpos($edit_form['body'], "id='wmi_account'") !== false,
+];
+
 print "\n" . json_encode($out) . "\n";

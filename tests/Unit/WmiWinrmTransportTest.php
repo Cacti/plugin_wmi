@@ -557,6 +557,14 @@ describe('Winrm_Http_Transport over HTTPS', function () {
 		expect($transport->error())->toBe('ERROR: WMI response exceeded the 4096 byte limit');
 	});
 
+	it('reports a connection that never completes as a connection failure', function () {
+		$transport = new Winrm_Http_Transport(1, 1048576);
+
+		// 192.0.2.0/24 is TEST-NET-1: never routed, so the connect stalls or fails.
+		expect($transport->query(wmi_winrm_request(['hostname' => '192.0.2.1'])))->toBeFalse();
+		expect($transport->error())->toStartWith('ERROR: Unable to connect to WinRM over HTTPS');
+	});
+
 	it('stops waiting when the host does not answer in time', function () {
 		$this->server = wmi_fake_winrm_start('basic', 'FAKE\\svc', 'S3cr3t!');
 

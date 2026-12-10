@@ -368,6 +368,9 @@ class Linux_WMI {
 	public ?int $winrm_port = null;
 	public ?string $winrm_authentication = null;
 
+	/** Hostname the loaded device account was confirmed for, or null when no device account is loaded. */
+	public ?string $bound_hostname = null;
+
 	/** @var array<int, array<int, string>> Parsed rows from the last fetch(). */
 	public array $results = [];
 
@@ -543,6 +546,14 @@ class Linux_WMI {
 			return false;
 		}
 
+		// A device account goes only to the hostname it was confirmed for, even
+		// when a caller sets a different destination after loading it.
+		if ($this->bound_hostname !== null && strcasecmp(trim($this->hostname), $this->bound_hostname) !== 0) {
+			$this->error = 'ERROR: The WMI account of this device is not confirmed for host ' . trim($this->hostname);
+
+			return false;
+		}
+
 		$output = $this->transport->query($this->request());
 
 		if ($output === false) {
@@ -561,7 +572,7 @@ class Linux_WMI {
 			return false;
 		}
 
-		$info = db_fetch_row_prepared('SELECT pwa.*
+		$info = db_fetch_row_prepared('SELECT pwa.*, h.wmi_account_host AS bound_hostname
 			FROM wmi_user_accounts AS pwa
 			INNER JOIN host AS h
 			WHERE pwa.id = h.wmi_account
@@ -575,8 +586,9 @@ class Linux_WMI {
 			return false;
 		}
 
-		$this->username = $info['username'];
-		$this->password = $this->decode($info['password']);
+		$this->username       = $info['username'];
+		$this->password       = $this->decode($info['password']);
+		$this->bound_hostname = (string) ($info['bound_hostname'] ?? '');
 		if (in_array($info['winrm_ssl'] ?? '', ['on', 'off'], true)) {
 			$this->winrm_ssl = $info['winrm_ssl'] === 'on';
 		}

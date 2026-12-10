@@ -120,6 +120,9 @@ final class Winrm_Curl_Client implements Winrm_Http_Client {
 
 		$errno = curl_errno($this->handle);
 
+		// A timeout before the TCP connection completed is a connection failure.
+		$errno = $errno === 28 && curl_getinfo($this->handle, CURLINFO_CONNECT_TIME) == 0.0 ? 7 : $errno;
+
 		if ($this->peer_cert === null) {
 			$info = curl_getinfo($this->handle, CURLINFO_CERTINFO);
 

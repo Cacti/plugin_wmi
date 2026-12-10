@@ -88,7 +88,7 @@ it('no longer adds a wmic client path to the path tab', function () {
  *
  * @param array<string, string> $config
  */
-function wmi_ss_run(array $config, string $command, string $arg1, string $arg2): string {
+function wmi_ss_run(array $config, string $command, string $arg1, string $arg2, string $hostname = '127.0.0.1'): string {
 	$called_by_script_server = true;
 
 	require_once WMI_SS_PLUGIN . '/script/wmi-script.php';
@@ -97,14 +97,14 @@ function wmi_ss_run(array $config, string $command, string $arg1, string $arg2):
 
 	$GLOBALS['__test_config']        = $config;
 	$GLOBALS['__test_fetch_row_map'] = array(
-		'wmi_user_accounts' => array('username' => 'svc', 'password' => $w->encode('pw')),
+		'wmi_user_accounts' => array('username' => 'svc', 'password' => $w->encode('pw'), 'bound_hostname' => '127.0.0.1'),
 		'wmi_wql_queries'   => array('query' => 'SELECT Name,State FROM Win32_Service', 'primary_key' => 'Name', 'namespace' => 'root\\CIMV2'),
 	);
 
 	ob_start();
 
 	try {
-		$returned = wmi_script('127.0.0.1', 5, 'svc', $command, $arg1, $arg2);
+		$returned = wmi_script($hostname, 5, 'svc', $command, $arg1, $arg2);
 	} finally {
 		$output = ob_get_clean();
 	}
@@ -136,6 +136,11 @@ it('runs the script-server query over WinRM HTTPS with the configured settings',
 		$soap = array_values(array_filter(wmi_fake_winrm_calls($server['dir']), fn ($c) => $c['event'] === 'soap'));
 
 		expect($soap)->toHaveCount(4);
+
+		// The account of device 5 is confirmed for 127.0.0.1 only; another
+		// destination named on the script's command line gets nothing.
+		expect(wmi_ss_run($config, 'get', 'State', 'Spooler', '127.0.0.2'))->toBe('');
+		expect(array_filter(wmi_fake_winrm_calls($server['dir']), fn ($c) => $c['event'] === 'soap'))->toHaveCount(4);
 		expect($soap[0]['resource'])->toBe('http://schemas.microsoft.com/wbem/wsman/1/wmi/root/cimv2/*');
 		expect($soap[0]['filter'])->toBe('SELECT Name,State FROM Win32_Service');
 	} finally {

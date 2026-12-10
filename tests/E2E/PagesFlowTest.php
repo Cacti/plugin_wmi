@@ -236,6 +236,17 @@ describe('WMI pages through real requests', function () {
 		expect($o['bulk']['winrm_calls'])->toBe(0);
 	});
 
+	it('binds a bulk account assignment by a WMI manager so the device collects', function () {
+		$o = wmi_e2e_pages()['bulk_manager'];
+
+		expect($o['field'])->toBeTrue();
+		expect($o['account'])->toBe(900031);
+		expect($o['bound'])->toBe('127.0.0.2');
+		expect($o['error'])->toBeNull();
+		expect($o['refresh'])->toBeTrue();
+		expect($o['local'])->toBe('127.0.0.2');
+	});
+
 	it('builds the device template remove form with an id parameter and links and unlinks queries', function () {
 		$o = wmi_e2e_pages();
 
