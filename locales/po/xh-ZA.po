@@ -131,6 +131,10 @@ msgid "Choose an account to use when Authenticating via WMI"
 msgstr "Khetha i-akhawunti oza kuyisebenzisa xa uQinisekisa nge-WMI"
 
 #: setup.php
+msgid "Only users with the WMI Management permission can change this account. Changing the Hostname removes it."
+msgstr ""
+
+#: setup.php
 msgid "1 Process"
 msgstr "1 Inkqubo"
 
@@ -172,7 +176,9 @@ msgid "Use WinRM over HTTPS"
 msgstr "Sebenzisa i-WinRM nge-HTTPS"
 
 #: setup.php
-msgid "Default for accounts that inherit server settings. Configure and trust the target certificate; certificate checks are not disabled."
+#, fuzzy
+#| msgid "Default for accounts that inherit server settings. Configure and trust the target certificate; certificate checks are not disabled."
+msgid "Default for accounts that inherit server settings. A Linux Cacti server only supports HTTPS. The target certificate must be trusted; certificate checks are not disabled."
 msgstr "Okungagqibekanga kwii-akhawunti ezifumana iisetingi zeseva. Qwalasela kwaye uthembe isatifikethi ekujoliswe kuso; ukuhlolwa kwesatifikethi akucinywanga."
 
 #: setup.php wmi_accounts.php
@@ -208,12 +214,14 @@ msgid "Misc"
 msgstr "Okwahlukeneyo"
 
 #: setup.php
-msgid "WMI Client (wmic) Path"
-msgstr "Indlela yoMxhasi we-WMI (wmic)"
+#, fuzzy
+#| msgid "WinRM Authentication"
+msgid "WinRM CA Certificate File"
+msgstr "Uqinisekiso lwe-WinRM"
 
 #: setup.php
-msgid "The path to the wmic binary used to query Windows devices from a Linux Cacti server."
-msgstr "Umendo oya kwibhayinari ye-wmic esetyenziselwa ukubuza izixhobo ze-Windows ukusuka kwiseva ye-Cacti ye-Linux."
+msgid "Optional PEM file with the CA certificates that issued the WinRM HTTPS certificates of your Windows hosts. Leave blank to use the system trust store of the Cacti server."
+msgstr ""
 
 #: setup.php
 msgid "Associated WMI Queries"
@@ -301,7 +309,9 @@ msgid "WinRM Transport"
 msgstr "Uthutho lwe-WinRM"
 
 #: wmi_accounts.php
-msgid "Choose whether this account inherits the server setting or uses HTTP or HTTPS."
+#, fuzzy
+#| msgid "Choose whether this account inherits the server setting or uses HTTP or HTTPS."
+msgid "Choose whether this account inherits the server setting or uses HTTP or HTTPS. A Linux Cacti server only supports HTTPS."
 msgstr "Khetha ukuba le akhawunti ifumana isetingi yeseva okanye isebenzisa i-HTTP okanye i-HTTPS."
 
 #: wmi_accounts.php
@@ -606,13 +616,13 @@ msgid "Microsoft Common WBEM Errors"
 msgstr "Iimpazamo eziQhelekileyo ze-WBEM ze-Microsoft"
 
 #: wmi_tools.php
-msgid "Distributed COM Setup"
-msgstr "Ukuseta i-Distributed COM"
+msgid "WinRM Installation and Configuration"
+msgstr ""
 
 #: wmi_tools.php
 #, php-format
-msgid "For WMI to work the user account you are using must be granted Distributed COM permissions, and the Windows Firewall must be configured to allow Distributed COM communications.  You can find a real good document on this procedure at the following Link %s."
-msgstr "Ukuze i-WMI isebenze iakhawunti yomsebenzisi oyisebenzisayo kufuneka inikwe iimvume ze-Distributed COM, kwaye i-Windows Firewall kufuneka iqwalaselwe ukuvumela unxibelelwano lwe-Distributed COM.  Ungafumana uxwebhu oluhle kakhulu malunga nale nkqubo kwesi sikhonkco silandelayo %s."
+msgid "A Linux Cacti server queries Windows over WinRM (WS-Management) using HTTPS only. Each Windows host needs a WinRM HTTPS listener (port 5986 by default) with a certificate the Cacti server trusts, a firewall rule that allows it, and an account that may use WinRM and read the WMI namespace. See %s and the WinRM section of the plugin README."
+msgstr ""
 
 #: wmi_tools.php
 msgid "Host"
@@ -683,3 +693,15 @@ msgstr "Iziphumo zoMbuzo we-WMI zeSixhobo: %s, Iklasi: %s, Iikholam: %s, Imiqolo
 msgid "Showing columns and first one or two rows of data."
 msgstr "Ibonisa iikholam kunye nomqolo omnye okanye emibini yokuqala yedatha."
 
+#~ msgid "WMI Client (wmic) Path"
+#~ msgstr "Indlela yoMxhasi we-WMI (wmic)"
+
+#~ msgid "The path to the wmic binary used to query Windows devices from a Linux Cacti server."
+#~ msgstr "Umendo oya kwibhayinari ye-wmic esetyenziselwa ukubuza izixhobo ze-Windows ukusuka kwiseva ye-Cacti ye-Linux."
+
+#~ msgid "Distributed COM Setup"
+#~ msgstr "Ukuseta i-Distributed COM"
+
+#, php-format
+#~ msgid "For WMI to work the user account you are using must be granted Distributed COM permissions, and the Windows Firewall must be configured to allow Distributed COM communications.  You can find a real good document on this procedure at the following Link %s."
+#~ msgstr "Ukuze i-WMI isebenze iakhawunti yomsebenzisi oyisebenzisayo kufuneka inikwe iimvume ze-Distributed COM, kwaye i-Windows Firewall kufuneka iqwalaselwe ukuvumela unxibelelwano lwe-Distributed COM.  Ungafumana uxwebhu oluhle kakhulu malunga nale nkqubo kwesi sikhonkco silandelayo %s."
