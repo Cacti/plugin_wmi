@@ -69,10 +69,12 @@ function plugin_wmi_install() {
 	api_plugin_register_hook('wmi', 'device_template_top',    'wmi_device_template_top',    'setup.php');
 	api_plugin_register_hook('wmi', 'device_edit_pre_bottom', 'wmi_device_edit_pre_bottom', 'setup.php');
 	api_plugin_register_hook('wmi', 'api_device_new',         'wmi_api_device_new',         'setup.php');
+	api_plugin_register_hook('wmi', 'device_action_bottom',   'wmi_device_action_bottom',   'setup.php');
 
 	api_plugin_register_realm('wmi', 'wmi_accounts.php,wmi_queries.php,wmi_tools.php', __('WMI Management', 'wmi'), 1);
 
 	plugin_wmi_setup_tables();
+	plugin_wmi_migrate_settings();
 }
 
 /**
@@ -168,9 +170,26 @@ function plugin_wmi_upgrade() {
 
 	require_once(__DIR__ . '/includes/database.php');
 	plugin_wmi_setup_tables();
+	plugin_wmi_migrate_settings();
 	wmi_prune_files();
 
+	// 2.0 binds bulk WMI account changes made by WMI managers.
+	api_plugin_register_hook('wmi', 'device_action_bottom', 'wmi_device_action_bottom', 'setup.php', true);
+
 	return true;
+}
+
+/**
+ * Settings changes for the 2.0 transport: the wmic client is gone, so its
+ * path setting is removed, and WinRM defaults to HTTPS unless an
+ * administrator already chose a value.
+ */
+function plugin_wmi_migrate_settings(): void {
+	db_execute("DELETE FROM settings WHERE name = 'path_wmi'");
+
+	if (!db_fetch_cell("SELECT COUNT(*) FROM settings WHERE name = 'wmi_winrm_ssl'")) {
+		db_execute("INSERT INTO settings (name, value) VALUES ('wmi_winrm_ssl', 'on')");
+	}
 }
 
 
@@ -446,6 +465,14 @@ function wmi_config_form() {
 		'friendly_name' => __('WMI Account Options', 'wmi')
 	];
 
+	// Cacti's bulk Change Device Options writes every registered host field
+	// straight to the database, so the field exists only for WMI managers.
+	if (!wmi_may_assign_accounts()) {
+		$fields_host_edit['wmi_spacer']['description'] = __('Only users with the WMI Management permission can change this account. Changing the Hostname removes it.', 'wmi');
+
+		return;
+	}
+
 	$fields_host_edit['wmi_account'] = [
 		'method'        => 'drop_array',
 		'friendly_name' => __('WMI Authentication Account', 'wmi'),
@@ -454,6 +481,43 @@ function wmi_config_form() {
 		'default'       => 0,
 		'array'         => $acc,
 	];
+}
+
+/**
+ * Hook implementation for Cacti's 'device_action_bottom' filter, called after
+ * a bulk device action has run (and passed Cacti's POST/CSRF checks). Bulk
+ * Change Device Options writes host columns without the 'api_device_save'
+ * hook, so when a WMI manager sets the WMI account or the hostname that way,
+ * bind each selected device's account to its resulting hostname. Bulk changes
+ * by anyone else bind nothing, so a moved hostname stays unconfirmed.
+ *
+ * @param array $data [drp_action, selected device ids]
+ *
+ * @return array The unmodified $data.
+ */
+function wmi_device_action_bottom($data) {
+	[$action, $devices] = array_values((array) $data) + [null, []];
+
+	if ((string) $action === '4' && is_array($devices) && wmi_may_assign_accounts() && (isset_request_var('t_wmi_account') || isset_request_var('t_hostname'))) {
+		foreach ($devices as $device) {
+			db_execute_prepared("UPDATE host
+				SET wmi_account_host = IF(wmi_account > 0, hostname, '')
+				WHERE id = ?",
+				[(int) $device]);
+		}
+	}
+
+	return $data;
+}
+
+/**
+ * Whether the current user may attach a stored WMI account to a device. The
+ * poller sends that account's credentials to the device's hostname, so only
+ * users who may manage the credentials (the WMI Management realm) may choose
+ * where they go.
+ */
+function wmi_may_assign_accounts(): bool {
+	return function_exists('api_user_realm_auth') && api_user_realm_auth('wmi_accounts.php');
 }
 
 /**
@@ -527,9 +591,9 @@ function wmi_config_settings() {
 		],
 		'wmi_winrm_ssl' => [
 			'friendly_name' => __('Use WinRM over HTTPS', 'wmi'),
-			'description'   => __('Default for accounts that inherit server settings. Configure and trust the target certificate; certificate checks are not disabled.', 'wmi'),
+			'description'   => __('Default for accounts that inherit server settings. A Linux Cacti server only supports HTTPS. The target certificate must be trusted; certificate checks are not disabled.', 'wmi'),
 			'method'        => 'checkbox',
-			'default'       => ''
+			'default'       => 'on'
 		],
 		'wmi_winrm_port' => [
 			'friendly_name' => __('WinRM Port Override', 'wmi'),
@@ -548,6 +612,13 @@ function wmi_config_settings() {
 				'Kerberos'  => __('Kerberos', 'wmi'),
 				'Basic'     => __('Basic (HTTPS only)', 'wmi')
 			]
+		],
+		'wmi_winrm_cafile' => [
+			'friendly_name' => __('WinRM CA Certificate File', 'wmi'),
+			'description'   => __('Optional PEM file with the CA certificates that issued the WinRM HTTPS certificates of your Windows hosts. Leave blank to use the system trust store of the Cacti server.', 'wmi'),
+			'method'        => 'filepath',
+			'max_length'    => '255',
+			'default'       => ''
 		]
 	];
 
@@ -558,34 +629,39 @@ function wmi_config_settings() {
 	} else {
 		$settings['misc'] = $temp;
 	}
-
-	$settings['path'] ??= [];
-
-	$settings['path']['path_wmi'] = [
-		'friendly_name' => __('WMI Client (wmic) Path', 'wmi'),
-		'description'   => __('The path to the wmic binary used to query Windows devices from a Linux Cacti server.', 'wmi'),
-		'method'        => 'filepath',
-		'max_length'    => '255',
-		'default'       => '/usr/bin/wmic'
-	];
 }
 
 /**
  * Hook implementation for Cacti's 'api_device_save' filter. Persists the
- * submitted 'wmi_account' selection onto the device being saved. Called
- * by Cacti core via api_plugin_hook('api_device_save', ...) before a
- * device is saved.
+ * device's WMI account. Called by Cacti core via
+ * api_plugin_hook('api_device_save', ...) before a device is saved.
+ *
+ * A user with the WMI Management realm sets the submitted account. Anyone
+ * else keeps the device's current account, and loses it when the hostname
+ * changes, so a device editor cannot send a stored credential to a host of
+ * their choosing.
  *
  * @param array $save The device values being saved.
  *
- * @return array The $save array with 'wmi_account' set from the request
- *               (or 0 when not submitted).
+ * @return array The $save array with 'wmi_account' set.
  */
 function wmi_api_device_save($save) {
-	if (isset_request_var('wmi_account')) {
-		$save['wmi_account'] = form_input_validate(get_filter_request_var('wmi_account'), 'wmi_account', '^[0-9]+$', false, 3);
+	$id      = (int) ($save['id'] ?? 0);
+	$current = $id > 0 ? db_fetch_row_prepared('SELECT hostname, wmi_account, wmi_account_host FROM host WHERE id = ?', [$id]) : [];
+	$current = is_array($current) ? $current : [];
+	$target  = (string) ($save['hostname'] ?? $current['hostname'] ?? '');
+
+	if (isset_request_var('wmi_account') && wmi_may_assign_accounts()) {
+		$save['wmi_account']      = form_input_validate(get_filter_request_var('wmi_account'), 'wmi_account', '^[0-9]+$', false, 3);
+		$save['wmi_account_host'] = (int) $save['wmi_account'] > 0 ? $target : '';
 	} else {
-		$save['wmi_account'] = 0;
+		// Keep the account only while the device keeps the hostname a WMI
+		// manager confirmed; never move that confirmation.
+		$bound = (string) ($current['wmi_account_host'] ?? '');
+		$keep  = $bound !== '' && $bound === $target;
+
+		$save['wmi_account']      = $keep ? (int) ($current['wmi_account'] ?? 0) : 0;
+		$save['wmi_account_host'] = $keep ? $bound : '';
 	}
 
 	return $save;
@@ -813,6 +889,9 @@ function wmi_device_template_top() {
 	}
 
 	if (get_request_var('action') == 'item_remove_wq') {
+		require_once(__DIR__ . '/includes/functions.php');
+		wmi_require_post();
+
 		// ================= input validation =================
 		get_filter_request_var('id');
 		get_filter_request_var('host_template_id');
@@ -826,6 +905,9 @@ function wmi_device_template_top() {
 	}
 
 	if (get_request_var('action') == 'item_add_wq') {
+		require_once(__DIR__ . '/includes/functions.php');
+		wmi_require_post();
+
 		// ================= input validation =================
 		get_filter_request_var('host_template_id');
 		get_filter_request_var('wmi_query_id');

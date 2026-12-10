@@ -68,7 +68,7 @@ $account_edit = [
 	'winrm_ssl' => [
 		'method'        => 'drop_array',
 		'friendly_name' => __('WinRM Transport', 'wmi'),
-		'description'   => __('Choose whether this account inherits the server setting or uses HTTP or HTTPS.', 'wmi'),
+		'description'   => __('Choose whether this account inherits the server setting or uses HTTP or HTTPS. A Linux Cacti server only supports HTTPS.', 'wmi'),
 		'value'         => '|arg1:winrm_ssl|',
 		'default'       => 'inherit',
 		'array'         => [
@@ -146,6 +146,8 @@ switch (get_request_var('action')) {
  */
 function actions_accounts() {
 	global $account_actions;
+
+	wmi_require_post();
 
 	// ================= input validation =================
 	get_filter_request_var('drp_action');

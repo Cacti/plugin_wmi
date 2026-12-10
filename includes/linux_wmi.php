@@ -44,7 +44,6 @@ class Wmi_Request {
 		public string $namespace,
 		public string $query,
 		public string $separator,
-		public string $binary,
 		public bool $use_ssl = false,
 		public ?int $port = null,
 		public string $authentication = 'Negotiate',
@@ -56,8 +55,9 @@ class Wmi_Request {
 /**
  * A WMI transport runs one query against a host and returns the raw stdout
  * lines: the class name, the delimiter-joined column header, then one
- * delimiter-joined line per row. Backends (the wmic DCOM client, a future
- * PowerShell/CIM path) implement this contract so Linux_WMI stays agnostic.
+ * delimiter-joined line per row. Backends (WinRM over HTTPS on Linux,
+ * PowerShell/CIM on Windows) implement this contract so Linux_WMI stays
+ * agnostic.
  */
 interface Wmi_Transport {
 	/**
@@ -143,268 +143,9 @@ function wmi_drain_process($process, array $pipes, int $timeout, int $max_output
 }
 
 /**
- * Default transport: the Linux `wmic` client.
- *
- * The credentials go to wmic in a private authentication file (-A) so they
- * never appear in the process list. stdout is the result; stderr is kept
- * apart and only added to the error text.
- */
-class Wmic_Shell_Transport implements Wmi_Transport {
-	private ?string $error = null;
-
-	/**
-	 * @param int         $timeout  Seconds to wait for wmic before it is stopped.
-	 * @param string|null $temp_dir Directory for the authentication file; the
-	 *                              system temporary directory when null.
-	 */
-	public function __construct(
-		private readonly int $timeout = 120,
-		private readonly ?string $temp_dir = null,
-		private readonly int $max_output_bytes = 16777216
-	) {
-	}
-
-	public function query(Wmi_Request $request): array|false {
-		$this->error = null;
-		if ($request->counter_mode) {
-			$this->error = 'ERROR: Performance counter queries require PowerShell on a Windows Cacti server';
-
-			return false;
-		}
-
-		if (preg_match('/[\r\n\0]/', $request->username . $request->password)) {
-			$this->error = 'ERROR: WMI credentials must not contain line breaks';
-
-			return false;
-		}
-
-		$auth = $this->create_auth_file($request);
-
-		try {
-			$result = $this->run(
-				(DIRECTORY_SEPARATOR === '/' ? 'exec ' : '') . $this->build_command($request, $auth['file'] ?? null)
-			);
-		} finally {
-			if ($auth !== null) {
-				@unlink($auth['file']);
-				@rmdir($auth['dir']);
-			}
-		}
-
-		if ($result === null) {
-			$this->error = 'ERROR: Unable to start ' . $request->binary;
-
-			return false;
-		}
-
-		if ($result['timed_out']) {
-			$this->error = $this->with_stderr('ERROR: wmic did not finish within ' . $this->timeout . ' seconds', $result['stderr']);
-
-			return false;
-		}
-
-		if ($result['output_too_large']) {
-			$this->error = 'ERROR: WMI response exceeded the ' . $this->max_output_bytes . ' byte limit';
-
-			return false;
-		}
-
-		if ($result['status'] !== 0) {
-			$this->error = $this->with_stderr('ERROR: ' . implode("\n", $result['lines']), $result['stderr']);
-
-			return false;
-		}
-
-		if (count($result['lines']) === 0) {
-			$this->error = $this->with_stderr('ERROR: WMI Returned no Data', $result['stderr']);
-
-			return false;
-		}
-
-		return $result['lines'];
-	}
-
-	public function error(): ?string {
-		return $this->error;
-	}
-
-	/**
-	 * Build the wmic command line. Every device-influenced value is shell
-	 * escaped; the hostname and namespace are additionally stripped of cmd.exe
-	 * metacharacters on win32. The delimiter is quoted so its pipe characters
-	 * are not read as a shell pipeline. The hostname follows a literal `//`, so
-	 * it can never be read as an option.
-	 *
-	 * @param string|null $auth_file Credentials file for --authentication-file;
-	 *                               without it the credentials are passed as
-	 *                               arguments, which any local user can read.
-	 */
-	public function build_command(Wmi_Request $request, ?string $auth_file = null): string {
-		$namespace = $request->namespace !== ''
-			? ' --namespace=' . cacti_escapeshellarg($this->single_backslashes($this->strip_metachars($request->namespace)))
-			: '';
-
-		$credentials = $auth_file !== null
-			? ' --authentication-file=' . cacti_escapeshellarg($auth_file)
-			: ' --user=' . cacti_escapeshellarg($request->username) .
-				' --password=' . cacti_escapeshellarg($request->password);
-
-		return cacti_escapeshellarg($request->binary) .
-			' --delimiter=' . cacti_escapeshellarg($request->separator) .
-			$credentials .
-			$namespace .
-			' //' . cacti_escapeshellarg($this->strip_metachars(trim($request->hostname))) .
-			' ' . cacti_escapeshellarg($request->query);
-	}
-
-	/**
-	 * Namespaces are stored with doubled backslashes between segments, a form
-	 * that only collapsed to one backslash inside a double-quoted shell
-	 * string. The value is now single-quoted, so collapse it here.
-	 */
-	private function single_backslashes(string $value): string {
-		return preg_replace('/\\\\+/', '\\\\', $value);
-	}
-
-	/**
-	 * Write the credentials to a file only this user can read, inside a
-	 * directory with a random name. Returns null, after logging a warning,
-	 * when that is not possible; the caller then falls back to arguments.
-	 *
-	 * @return array{dir: string, file: string}|null
-	 */
-	private function create_auth_file(Wmi_Request $request): ?array {
-		$base = $this->temp_dir ?? sys_get_temp_dir();
-		$dir  = rtrim($base, '/') . '/wmi-' . bin2hex(random_bytes(8));
-
-		if (!is_dir($base) || !is_writable($base) || !@mkdir($dir, 0700)) {
-			cacti_log('WARNING: Unable to create a private directory for the wmic credentials; passing them as arguments', false, 'WMI');
-
-			return null;
-		}
-
-		$file    = $dir . '/' . bin2hex(random_bytes(8));
-		$handle  = $this->open_new_file($file);
-		$written = false;
-
-		if ($handle !== false) {
-			$content = $this->auth_file_content($request);
-			$written = fwrite($handle, $content) === strlen($content);
-
-			fclose($handle);
-		}
-
-		if (!$written || !@chmod($file, 0600)) {
-			if (is_file($file)) {
-				unlink($file);
-			}
-
-			rmdir($dir);
-
-			cacti_log('WARNING: Unable to write the wmic credentials file; passing the credentials as arguments', false, 'WMI');
-
-			return null;
-		}
-
-		return ['dir' => $dir, 'file' => $file];
-	}
-
-	/**
-	 * Create a file that must not exist yet, readable only by this user.
-	 *
-	 * @return resource|false
-	 */
-	protected function open_new_file(string $file) {
-		$old    = umask(0077);
-		$handle = @fopen($file, 'x');
-
-		umask($old);
-
-		return $handle;
-	}
-
-	/**
-	 * Start a process with its stdout and stderr as pipes.
-	 *
-	 * @param array<int, resource> $pipes
-	 *
-	 * @return resource|false
-	 */
-	protected function start_process(string $command, ?array &$pipes) {
-		return proc_open($command, [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
-	}
-
-	/**
-	 * The samba credentials file format. A DOMAIN\user or DOMAIN/user name is
-	 * split the way wmic splits --user.
-	 */
-	private function auth_file_content(Wmi_Request $request): string {
-		$content = '';
-		$user    = $request->username;
-
-		if (preg_match('#^([^\\\\/]+)[\\\\/](.+)$#', $user, $match)) {
-			$content = 'domain=' . $match[1] . "\n";
-			$user    = $match[2];
-		}
-
-		return 'username=' . $user . "\n" . 'password=' . $request->password . "\n" . $content;
-	}
-
-	/**
-	 * Run a command with stdout and stderr read separately, stopping it when
-	 * it takes longer than the timeout.
-	 *
-	 * @return array{status: int, lines: array<int, string>, stderr: string, timed_out: bool, output_too_large: bool}|null
-	 */
-	private function run(string $command): ?array {
-		$process = $this->start_process($command, $pipes);
-
-		if (!is_resource($process)) {
-			return null;
-		}
-
-		$result = wmi_drain_process($process, $pipes, $this->timeout, $this->max_output_bytes);
-
-		$stdout = $result['stdout'];
-
-		if (str_ends_with($stdout, "\n")) {
-			$stdout = substr($stdout, 0, -1);
-		}
-
-		return [
-			'status'           => $result['status'],
-			'lines'            => $stdout === '' ? [] : array_map(rtrim(...), explode("\n", $stdout)),
-			'stderr'           => $result['stderr'],
-			'timed_out'        => $result['timed_out'],
-			'output_too_large' => $result['output_too_large'],
-		];
-	}
-
-	private function with_stderr(string $message, string $stderr): string {
-		return $stderr === '' ? $message : ($message === 'ERROR: ' ? 'ERROR: ' : $message . "\n") . $stderr;
-	}
-
-	/**
-	 * A hostname or namespace never legitimately contains shell or cmd.exe
-	 * metacharacters. cmd.exe ignores \" , toggles quoting on every " , and
-	 * expands %VAR% despite quoting, so strip those on win32 before quoting.
-	 */
-	private function strip_metachars(string $value): string {
-		global $config;
-
-		if (isset($config['cacti_server_os']) && $config['cacti_server_os'] === 'win32') {
-			$value = str_replace(['"', '&', '|', '^', '<', '>', '(', ')', '%'], '', $value);
-		}
-
-		return $value;
-	}
-}
-
-/**
- * PowerShell/CIM transport. Runs the query with Get-CimInstance through pwsh or
- * powershell.exe: usable on a Windows Cacti server and, for a remote target,
- * over WinRM/CIM against modern Windows hosts the legacy wmic client can no
- * longer authenticate to.
+ * PowerShell/CIM transport. Runs the query with Get-CimInstance through
+ * powershell.exe on a Windows Cacti server, over WinRM/CIM for a remote
+ * target.
  *
  * Credentials and every device-supplied value pass through the child process
  * environment and a fixed script on stdin, never on the command line, so
@@ -415,7 +156,7 @@ class PowerShellCim_Transport implements Wmi_Transport {
 	/**
 	 * The PowerShell program. Reads every value from the environment and emits
 	 * the class name, the separator-joined column header, then one
-	 * separator-joined row per instance: the shape the wmic transport produces.
+	 * separator-joined row per instance: the shape every transport produces.
 	 */
 	private const SCRIPT = <<<'PS'
 		$ErrorActionPreference = 'Stop'
@@ -609,13 +350,14 @@ class PowerShellCim_Transport implements Wmi_Transport {
 	}
 }
 
+require_once __DIR__ . '/winrm.php';
+
 class Linux_WMI {
 	public int|string $hostid  = '';   // Host id, to pull authentication from
 	public string $hostname    = '';   // Hostname / IP to contact
 	public string $username    = '';   // Username to authenticate with
 	public string $password    = '';   // Password to authenticate with
 	public string $command     = '';   // The WMI query to run
-	public string $binary      = '/usr/bin/wmic';
 	public string $separator   = '|+|';
 	public bool|string $error  = false; // false, or the last error message
 	public string $indexkey    = '';   // Key to use as the index
@@ -625,6 +367,9 @@ class Linux_WMI {
 	public ?bool $winrm_ssl = null;
 	public ?int $winrm_port = null;
 	public ?string $winrm_authentication = null;
+
+	/** Hostname the loaded device account was confirmed for, or null when no device account is loaded. */
+	public ?string $bound_hostname = null;
 
 	/** @var array<int, array<int, string>> Parsed rows from the last fetch(). */
 	public array $results = [];
@@ -644,8 +389,8 @@ class Linux_WMI {
 
 	/**
 	 * Pick the transport for the Cacti server it runs on: PowerShell/CIM on a
-	 * Windows server (the Linux wmic client is not present there), the wmic
-	 * client otherwise. An explicit transport passed to the constructor wins.
+	 * Windows server, the native WinRM over HTTPS client otherwise. An explicit
+	 * transport passed to the constructor wins.
 	 */
 	private static function default_transport(): Wmi_Transport {
 		global $config;
@@ -654,7 +399,9 @@ class Linux_WMI {
 			return new PowerShellCim_Transport('powershell.exe');
 		}
 
-		return new Wmic_Shell_Transport();
+		$ca_file = function_exists('read_config_option') ? trim((string) read_config_option('wmi_winrm_cafile')) : '';
+
+		return new Winrm_Http_Transport(120, 16777216, $ca_file);
 	}
 
 	public function create_query(): bool {
@@ -799,6 +546,14 @@ class Linux_WMI {
 			return false;
 		}
 
+		// A device account goes only to the hostname it was confirmed for, even
+		// when a caller sets a different destination after loading it.
+		if ($this->bound_hostname !== null && strcasecmp(trim($this->hostname), $this->bound_hostname) !== 0) {
+			$this->error = 'ERROR: The WMI account of this device is not confirmed for host ' . trim($this->hostname);
+
+			return false;
+		}
+
 		$output = $this->transport->query($this->request());
 
 		if ($output === false) {
@@ -810,18 +565,6 @@ class Linux_WMI {
 		return $output;
 	}
 
-	/**
-	 * Render the shell command for the wmic transport. Retained for callers and
-	 * tests that inspect the command; non-shell transports return false.
-	 */
-	public function getcommand(): string|false {
-		if (!$this->transport instanceof Wmic_Shell_Transport) {
-			return false;
-		}
-
-		return $this->transport->build_command($this->request());
-	}
-
 	public function retrieve_account(): bool {
 		if ($this->hostid === '') {
 			$this->error = 'ERROR: hostid is not set!';
@@ -829,10 +572,11 @@ class Linux_WMI {
 			return false;
 		}
 
-		$info = db_fetch_row_prepared('SELECT pwa.*
+		$info = db_fetch_row_prepared('SELECT pwa.*, h.wmi_account_host AS bound_hostname
 			FROM wmi_user_accounts AS pwa
 			INNER JOIN host AS h
 			WHERE pwa.id = h.wmi_account
+			AND h.wmi_account_host = h.hostname
 			AND h.id = ?',
 			[$this->hostid]);
 
@@ -842,8 +586,9 @@ class Linux_WMI {
 			return false;
 		}
 
-		$this->username = $info['username'];
-		$this->password = $this->decode($info['password']);
+		$this->username       = $info['username'];
+		$this->password       = $this->decode($info['password']);
+		$this->bound_hostname = (string) ($info['bound_hostname'] ?? '');
 		if (in_array($info['winrm_ssl'] ?? '', ['on', 'off'], true)) {
 			$this->winrm_ssl = $info['winrm_ssl'] === 'on';
 		}
@@ -898,7 +643,6 @@ class Linux_WMI {
 			$this->querynspace,
 			$this->command,
 			$this->effective_separator(),
-			$this->binary,
 			$ssl,
 			$port,
 			$authentication,
@@ -912,7 +656,7 @@ class Linux_WMI {
 	 * output. Falls back to the default when $separator (a public,
 	 * mutable property) is empty, since an empty delimiter would make
 	 * explode() throw (PHP 8) when parsing the results, and would make the
-	 * wmic/PowerShell transport emit unsplit rows.
+	 * WinRM/PowerShell transport emit unsplit rows.
 	 *
 	 * @return non-empty-string
 	 */

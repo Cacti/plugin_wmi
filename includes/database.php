@@ -46,6 +46,22 @@ function plugin_wmi_setup_tables() {
 		]
 	);
 
+	// The hostname a WMI manager attached the account for. The collector uses
+	// the account only while the device still has that hostname.
+	api_plugin_db_add_column('wmi', 'host',
+		[
+			'name'    => 'wmi_account_host',
+			'type'    => 'varchar(255)',
+			'NULL'    => false,
+			'default' => '',
+			'after'   => 'wmi_account'
+		]
+	);
+
+	// Accounts assigned before the binding existed are confirmed for the
+	// hostname they have when an administrator installs or upgrades.
+	db_execute("UPDATE host SET wmi_account_host = hostname WHERE wmi_account > 0 AND wmi_account_host = ''");
+
 	db_execute("CREATE TABLE IF NOT EXISTS `wmi_user_accounts` (
 		`id` int(11) UNSIGNED NOT NULL auto_increment,
 		`name` varchar(64) NOT NULL,

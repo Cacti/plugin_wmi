@@ -314,8 +314,8 @@ function common_queries_panel() {
 
 /**
  * Renders a help panel with links/guidance for troubleshooting common WMI
- * connectivity and permissions issues (DCOM permissions, firewall
- * configuration, common error codes). Invoked from this file's dispatcher
+ * connectivity and permissions issues (WinRM HTTPS listener, certificate
+ * trust, firewall configuration, common error codes). Invoked from this file's dispatcher
  * when the request's 'action' is 'assistance', opened via the tool
  * page's "Assistance" panel toggle.
  *
@@ -330,8 +330,8 @@ function assistance_panel() {
 	form_alternate_row();
 	print '<td>';
 
-	print '<p>' . __('If you need assistance on error codes, use google, or here use the following Link %s.', '<a target="_new" class="linkEditMain" href="https://msdn.microsoft.com/en-us/library/aa394559(v=vs.85).aspx">' . __('Microsoft Common WBEM Errors', 'wmi') . '</a>', 'wmi') . '</p>';
-	print '<p>' . __('For WMI to work the user account you are using must be granted Distributed COM permissions, and the Windows Firewall must be configured to allow Distributed COM communications.  You can find a real good document on this procedure at the following Link %s.', '<a target="_new" class="linkEditMain" href="http://www-01.ibm.com/support/docview.wss?uid=swg21678809">' . __('Distributed COM Setup', 'wmi') . '</a>', 'wmi') . '</p>';
+	print '<p>' . __('If you need assistance on error codes, use google, or here use the following Link %s.', '<a target="_new" class="linkEditMain" href="https://learn.microsoft.com/en-us/windows/win32/wmisdk/wmi-error-constants">' . __('Microsoft Common WBEM Errors', 'wmi') . '</a>', 'wmi') . '</p>';
+	print '<p>' . __('A Linux Cacti server queries Windows over WinRM (WS-Management) using HTTPS only. Each Windows host needs a WinRM HTTPS listener (port 5986 by default) with a certificate the Cacti server trusts, a firewall rule that allows it, and an account that may use WinRM and read the WMI namespace. See %s and the WinRM section of the plugin README.', '<a target="_new" class="linkEditMain" href="https://learn.microsoft.com/en-us/windows/win32/winrm/installation-and-configuration-for-windows-remote-management">' . __('WinRM Installation and Configuration', 'wmi') . '</a>', 'wmi') . '</p>';
 
 	print '</td>';
 	form_end_row();
@@ -611,8 +611,8 @@ function walk_host() {
 	$host = $valid;
 
 	// Linux_WMI self-selects the PowerShell/CIM transport on a Windows
-	// Cacti server and the wmic shell transport otherwise, so the same
-	// client is used here regardless of $config['cacti_server_os'].
+	// Cacti server and the native WinRM over HTTPS transport otherwise, so
+	// the same client is used here regardless of $config['cacti_server_os'].
 	require_once($config['base_path'] . '/plugins/wmi/includes/linux_wmi.php');
 
 	$wmi              = new Linux_WMI();
@@ -621,11 +621,6 @@ function walk_host() {
 	$wmi->password    = $password;
 	$wmi->querynspace = $namespace;
 	$wmi->command     = $command;
-	$wmi->binary      = read_config_option('path_wmi');
-
-	if ($wmi->binary == '') {
-		$wmi->binary = '/usr/bin/wmic';
-	}
 
 	if ($wmi->querynspace == '') {
 		$wmi->querynspace = 'root\\\\CIMV2';

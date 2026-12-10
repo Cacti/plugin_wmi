@@ -432,6 +432,15 @@ function run_store_wmi_query($host_id, $wmi_query_id, $transport = null, &$error
 			return false;
 		}
 
+		// The account goes only to the hostname a WMI manager confirmed it for.
+		if ((string) ($host_info['wmi_account_host'] ?? '') !== (string) $host_info['hostname']) {
+			$error = 'WMI account is not confirmed for this hostname; a user with WMI Management must save the device';
+
+			cacti_log('WARNING: WMI Query[' . $wmi_query_id . '] for Device[' . $host_id . '] skipped: ' . $error, false, 'WMI');
+
+			return false;
+		}
+
 		// Set key variables
 		$host      = $host_info['hostname'];
 		$username  = $auth_info['username'];
@@ -445,9 +454,9 @@ function run_store_wmi_query($host_id, $wmi_query_id, $transport = null, &$error
 		$indexes   = [];
 
 		// Linux_WMI self-selects the PowerShell/CIM transport on a Windows
-		// Cacti server and the wmic shell transport otherwise (see
-		// Linux_WMI::default_transport()), so the same client is used here
-		// regardless of $config['cacti_server_os'].
+		// Cacti server and the native WinRM over HTTPS transport otherwise
+		// (see Linux_WMI::default_transport()), so the same client is used
+		// here regardless of $config['cacti_server_os'].
 		$wmi              = new Linux_WMI('', $transport);
 		$wmi->hostname    = $host;
 		$wmi->username    = $username;
@@ -463,11 +472,6 @@ function run_store_wmi_query($host_id, $wmi_query_id, $transport = null, &$error
 		}
 		$wmi->querynspace = $namespace;
 		$wmi->command     = $command;
-		$wmi->binary      = read_config_option('path_wmi');
-
-		if ($wmi->binary == '') {
-			$wmi->binary = '/usr/bin/wmic';
-		}
 
 		if ($wmi->querynspace == '') {
 			$wmi->querynspace = 'root\\\\CIMV2';
@@ -596,6 +600,20 @@ function wmi_account_input_valid($name, $username, $password, $confirm, $id) {
 	}
 
 	return $password !== '' || $id > 0;
+}
+
+/**
+ * Stop a request that changes state unless it is a POST, which Cacti's CSRF
+ * token covers. Same contract as csrf_require_post(), which older Cacti
+ * releases lack.
+ */
+function wmi_require_post(): void {
+	if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
+		header('Allow: POST');
+		http_response_code(405);
+
+		exit;
+	}
 }
 
 /**

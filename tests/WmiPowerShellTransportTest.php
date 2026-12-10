@@ -32,7 +32,7 @@ function wmi_test_recording_runner(array &$seen, array $stdout, int $exit = 0, s
 }
 
 function wmi_test_request(string $secret): Wmi_Request {
-	return new Wmi_Request('winsrv', 'dom\\adm', $secret, 'root\\CIMV2', 'SELECT Name,State FROM Win32_Service', '|+|', 'pwsh');
+	return new Wmi_Request('winsrv', 'dom\\adm', $secret, 'root\\CIMV2', 'SELECT Name,State FROM Win32_Service', '|+|');
 }
 
 /** A Linux_WMI client for winsrv that sends its queries through $transport. */
@@ -95,7 +95,7 @@ describe('PowerShellCim_Transport', function () {
 	it('passes configured WinRM settings to the CIM session', function () use ($secret) {
 		$seen = [];
 		$t = new PowerShellCim_Transport('pwsh', wmi_test_recording_runner($seen, []));
-		$request = new Wmi_Request('winsrv', 'dom\\adm', $secret, 'root\\CIMV2', 'SELECT Name FROM Win32_Service', '|+|', 'pwsh', true, 5987, 'Kerberos');
+		$request = new Wmi_Request('winsrv', 'dom\\adm', $secret, 'root\\CIMV2', 'SELECT Name FROM Win32_Service', '|+|', true, 5987, 'Kerberos');
 
 		expect($t->query($request))->toBe([]);
 		expect($seen['env']['WMI_SSL'])->toBe('1');
@@ -109,7 +109,7 @@ describe('PowerShellCim_Transport', function () {
 		$seen = [];
 		$lines = ['WindowsPerformanceCounters', 'Path|+|Instance|+|Timestamp|+|CookedValue', '\\Process V2(windows pid 42)\\% Processor Time|+|windows pid 42|+|2026-11-08T10:00:00|+|12.5'];
 		$t = new PowerShellCim_Transport('pwsh', wmi_test_recording_runner($seen, $lines));
-		$request = new Wmi_Request('winsrv', 'dom\\adm', $secret, 'PDH', "\\Process V2(*)\\% Processor Time", '|+|', 'pwsh', true, 5986, 'Kerberos', true);
+		$request = new Wmi_Request('winsrv', 'dom\\adm', $secret, 'PDH', "\\Process V2(*)\\% Processor Time", '|+|', true, 5986, 'Kerberos', true);
 
 		expect($t->query($request))->toBe($lines);
 		expect($seen['env']['WMI_COUNTER'])->toBe('1');
@@ -150,7 +150,7 @@ describe('PowerShellCim_Transport', function () {
 	it('rejects an invalid request before starting PowerShell', function (string $namespace, string $query, bool $ssl, ?int $port, string $auth, bool $counter, string $error) use ($secret) {
 		$seen    = [];
 		$t       = new PowerShellCim_Transport('pwsh', wmi_test_recording_runner($seen, []));
-		$request = new Wmi_Request('winsrv', 'dom\\adm', $secret, $namespace, $query, '|+|', 'pwsh', $ssl, $port, $auth, $counter);
+		$request = new Wmi_Request('winsrv', 'dom\\adm', $secret, $namespace, $query, '|+|', $ssl, $port, $auth, $counter);
 
 		expect($t->query($request))->toBeFalse();
 		expect($t->error())->toContain($error);
@@ -233,11 +233,13 @@ describe('PowerShellCim_Transport', function () {
 	});
 
 	it('follows the Cacti server OS for transport auto-selection', function () {
+		$transport = fn (Linux_WMI $wmi) => (new ReflectionProperty(Linux_WMI::class, 'transport'))->getValue($wmi);
+
 		$GLOBALS['config']['cacti_server_os'] = 'win32';
-		expect((new Linux_WMI())->getcommand())->toBeFalse();
+		expect($transport(new Linux_WMI()))->toBeInstanceOf(PowerShellCim_Transport::class);
 
 		$GLOBALS['config']['cacti_server_os'] = 'unix';
-		expect(is_string((new Linux_WMI())->getcommand()))->toBeTrue();
+		expect($transport(new Linux_WMI()))->toBeInstanceOf(Winrm_Http_Transport::class);
 	});
 
 	/*

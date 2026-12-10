@@ -234,7 +234,19 @@ if (!function_exists('get_nfilter_request_var')) {
 
 if (!function_exists('get_filter_request_var')) {
 	function get_filter_request_var($name, $filter = FILTER_VALIDATE_INT, $options = array()) {
-		return '';
+		return $GLOBALS['__test_request'][$name] ?? '';
+	}
+}
+
+if (!function_exists('isset_request_var')) {
+	function isset_request_var($name) {
+		return isset($GLOBALS['__test_request'][$name]);
+	}
+}
+
+if (!function_exists('api_user_realm_auth')) {
+	function api_user_realm_auth($filename = '') {
+		return $GLOBALS['__test_realm_auth'][$filename] ?? true;
 	}
 }
 

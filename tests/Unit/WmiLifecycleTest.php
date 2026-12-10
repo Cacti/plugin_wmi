@@ -48,7 +48,7 @@ it('runs idempotent schema provisioning during upgrade', function () {
 
 	try {
 		expect(plugin_wmi_upgrade())->toBeTrue();
-		expect($GLOBALS['__test_add_column_calls'])->toHaveCount(8);
+		expect($GLOBALS['__test_add_column_calls'])->toHaveCount(9);
 	} finally {
 		$GLOBALS['config']['base_path'] = $restore;
 	}
@@ -57,7 +57,7 @@ it('runs idempotent schema provisioning during upgrade', function () {
 it('adds the wmi_account column and creates every table', function () {
 	plugin_wmi_setup_tables();
 
-	expect($GLOBALS['__test_add_column_calls'])->toHaveCount(8);
+	expect($GLOBALS['__test_add_column_calls'])->toHaveCount(9);
 	expect($GLOBALS['__test_add_column_calls'][0]['plugin'])->toBe('wmi');
 	expect($GLOBALS['__test_add_column_calls'][0]['table'])->toBe('host');
 	expect($GLOBALS['__test_add_column_calls'][0]['data']['name'])->toBe('wmi_account');

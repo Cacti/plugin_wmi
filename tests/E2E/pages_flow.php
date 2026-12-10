@@ -10,7 +10,8 @@
 /*
  * Drives the WMI Authentication, WMI Queries and WMI Query Tool pages and the
  * Device Template hook through real HTTP requests to PHP's built-in server,
- * against a real Cacti installation and database, with a fake wmic. Run by
+ * against a real Cacti installation and database, with a stand-in WinRM
+ * HTTPS listener. Run by
  * PagesFlowTest.php in its own process; prints one JSON document of
  * observations on the last line.
  *
@@ -33,6 +34,8 @@ wmi_e2e_boot();
 const USER_ADMIN  = 900001;
 const USER_NOWMI  = 900002;
 const USER_NONE   = 900003;
+const USER_DEVICES = 900004;
+const DEVICES     = 3;
 const PW          = 'E2e-pass-1';
 const WMI_REALM   = 102;
 const CONSOLE     = 8;
@@ -164,6 +167,11 @@ $conf = $admin->post($pages['accounts'], ['action' => 'actions', 'drp_action' =>
 
 $out['acct_delete_confirm'] = ['code' => $conf['code'], 'lists_names' => strpos($conf['body'], 'e2e-acct-x1') !== false || strpos($conf['body'], 'e2e-acct-x2') !== false];
 
+// A delete sent by GET, as a link or an image would, changes nothing.
+$get = $admin->request($pages['accounts'], ['action' => 'actions', 'drp_action' => 1, 'selected_items' => serialize(array_map('strval', $ids))]);
+
+$out['acct_delete_get'] = ['code' => $get['code'], 'left' => (int) db_fetch_cell_prepared('SELECT COUNT(*) FROM wmi_user_accounts WHERE name LIKE ?', ['e2e-acct-x%'])];
+
 $del = $admin->post($pages['accounts'], ['action' => 'actions', 'drp_action' => 1, 'selected_items' => serialize(array_map('strval', $ids))], $page['token']);
 
 $out['acct_delete'] = ['code' => $del['code'], 'left' => (int) db_fetch_cell_prepared('SELECT COUNT(*) FROM wmi_user_accounts WHERE name LIKE ?', ['e2e-acct-x%'])];
@@ -217,6 +225,10 @@ $out['query_pager'] = $pager + ['total_matching' => (int) db_fetch_cell_prepared
 $ids  = array_column(db_fetch_assoc_prepared('SELECT id FROM wmi_wql_queries WHERE name IN (?, ?)', ['e2eq-page-6', 'e2eq-page-7']), 'id');
 $page = $admin->page($pages['queries']);
 $conf = $admin->post($pages['queries'], ['action' => 'actions', 'drp_action' => 1, 'chk_' . $ids[0] => 'on', 'chk_' . $ids[1] => 'on'], $page['token']);
+$get  = $admin->request($pages['queries'], ['action' => 'actions', 'drp_action' => 1, 'selected_items' => serialize(array_map('strval', $ids))]);
+
+$out['query_delete_get'] = ['code' => $get['code'], 'left' => (int) db_fetch_cell_prepared('SELECT COUNT(*) FROM wmi_wql_queries WHERE name IN (?, ?)', ['e2eq-page-6', 'e2eq-page-7'])];
+
 $del  = $admin->post($pages['queries'], ['action' => 'actions', 'drp_action' => 1, 'selected_items' => serialize(array_map('strval', $ids))], $page['token']);
 
 $out['query_delete'] = ['confirm_lists' => strpos($conf['body'], 'e2eq-page-6') !== false, 'left' => (int) db_fetch_cell_prepared('SELECT COUNT(*) FROM wmi_wql_queries WHERE name IN (?, ?)', ['e2eq-page-6', 'e2eq-page-7'])];
@@ -225,7 +237,8 @@ $out['query_delete'] = ['confirm_lists' => strpos($conf['body'], 'e2eq-page-6') 
 $secret = 'T00l-secret-' . bin2hex(random_bytes(4));
 $result = wmi_e2e_result('Win32_Service', ['Name', 'State'], [['Spooler', 'Running'], ['<b>Evil</b>', '<script>x</script>']]);
 
-wmi_e2e_wmic_default($result, 0);
+wmi_e2e_winrm_users(['dom\\user' => 'pw', 'DOM\\tool' => $secret]);
+wmi_e2e_answer($result);
 
 $tool = function (array $fields, bool $csrf = true) use ($admin, $pages): array {
 	$page = $admin->page($pages['tools']);
@@ -233,7 +246,7 @@ $tool = function (array $fields, bool $csrf = true) use ($admin, $pages): array 
 	return $admin->post($pages['tools'], $fields, $csrf ? $page['token'] : '', ['action' => 'query', 'header' => 'false']);
 };
 
-$tool_fields = ['host' => 'Win-Host.invalid', 'username' => 'DOM\\tool', 'password' => $secret, 'namespace' => '', 'command' => 'SELECT Name,State FROM Win32_Service'];
+$tool_fields = ['host' => '127.0.0.1', 'username' => 'DOM\\tool', 'password' => $secret, 'namespace' => '', 'command' => 'SELECT Name,State FROM Win32_Service'];
 
 $first  = $tool($tool_fields);
 $second = $tool($tool_fields);
@@ -258,8 +271,8 @@ $out['tool_run'] = [
 	'secret_in_session' => $in_session,
 	'username_in_page' => strpos($page['body'], 'DOM') !== false,
 	'password_field_empty' => preg_match("/id='password' value=''/", $page['body']) === 1,
-	'argv'            => wmi_e2e_last_argv(),
-	'auth'            => wmi_e2e_last_auth(),
+	'soap'            => wmi_e2e_last_soap(),
+	'ntlm'            => wmi_e2e_last_ntlm(),
 ];
 
 $bad = [];
@@ -272,40 +285,41 @@ foreach (['no_password' => ['password' => ''], 'no_host' => ['host' => ''], 'no_
 
 $out['tool_missing_fields'] = $bad;
 
-wmi_e2e_wmic_default(['ERROR: NTSTATUS: access <denied>'], 1);
+wmi_e2e_answer(['fault' => 'access <denied>']);
 $r = $tool($tool_fields);
 
 $out['tool_failure'] = ['has_error' => strpos($r['body'], 'ERROR:') !== false, 'escaped' => strpos($r['body'], '<denied>') === false && strpos($r['body'], '&lt;denied&gt;') !== false];
 
-wmi_e2e_wmic_default($result, 0);
+wmi_e2e_answer($result);
 
 $namespaces = [];
 
 foreach (['empty' => '', 'single' => 'root\\CIMV2', 'double' => 'root\\\\CIMV2'] as $label => $namespace) {
 	$tool(['namespace' => $namespace] + $tool_fields);
 
-	$namespaces[$label] = array_values(array_filter(wmi_e2e_last_argv(), fn ($a) => strpos($a, '--namespace=') === 0));
+	$namespaces[$label] = wmi_e2e_last_soap()['resource'] ?? '';
 }
 
 $out['tool_namespaces'] = $namespaces;
 
-// Hosts the tool refuses run nothing; valid forms reach wmic after the // prefix.
+// Hosts the tool refuses run nothing; valid forms are sent to that host.
 $refused = [];
 $reached = [];
 
 foreach (['bad host', '-oProxy=x', 'a..b', 'fe80::1%eth0', '999.1.1.1', 'host;id'] as $bad) {
-	$calls = count(wmi_e2e_calls());
+	$calls = count(wmi_e2e_winrm_calls());
 	$r     = $tool(['host' => $bad] + $tool_fields);
 
-	$refused[$bad] = ['message' => strpos($r['body'], 'The host must be an IPv4 or IPv6 address or a host name') !== false, 'calls' => count(wmi_e2e_calls()) - $calls];
+	$refused[$bad] = ['message' => strpos($r['body'], 'The host must be an IPv4 or IPv6 address or a host name') !== false, 'calls' => count(wmi_e2e_winrm_calls()) - $calls];
 }
 
-foreach (['win-server', '[2001:db8::1]', '10.0.0.5', 'srv.corp.local', '2001:0db8:0:0:0:0:0:1'] as $good) {
-	$tool(['host' => $good] + $tool_fields);
+foreach (['127.0.0.1', '127.0.0.2', 'LocalHost', '[::1]'] as $good) {
+	wmi_e2e_answer($result);
 
-	$target = array_values(array_filter(wmi_e2e_last_argv(), fn ($a) => strpos($a, '//') === 0));
+	$r    = $tool(['host' => $good] + $tool_fields);
+	$soap = wmi_e2e_last_soap();
 
-	$reached[$good] = $target[0] ?? '';
+	$reached[$good] = $soap !== [] ? preg_replace('/:\d+$/', '', $soap['local']) : (strpos($r['body'], 'Unable to connect to WinRM over HTTPS') !== false ? 'connect error' : strip_tags($r['body']));
 }
 
 $out['tool_hosts'] = ['refused' => $refused, 'reached' => $reached];
@@ -316,15 +330,22 @@ $out['tool_no_csrf'] = ['code' => $r['code'], 'ran' => strpos($r['body'], 'Spool
 $r = $nowmi->post($pages['tools'], $tool_fields, $nowmi->page($pages['tools'])['token'], ['action' => 'query', 'header' => 'false']);
 $out['tool_no_realm'] = ['ran' => strpos($r['body'], 'Spooler') !== false];
 
-$calls_before = count(wmi_e2e_calls());
+$calls_before = count(wmi_e2e_winrm_calls());
 $r           = $admin->request($pages['tools'], ['action' => 'query', 'header' => 'false'] + $tool_fields);
 $page_get    = $admin->request($pages['tools'], ['action' => 'query']);
 $out['tool_get'] = [
 	'code'          => $r['code'],
 	'ran'           => strpos($r['body'], 'Spooler') !== false || strpos($page_get['body'], 'Spooler') !== false,
-	'wmic_calls'    => count(wmi_e2e_calls()) - $calls_before,
+	'winrm_calls'   => count(wmi_e2e_winrm_calls()) - $calls_before,
 	'shows_form'    => strpos($page_get['body'], "id='command'") !== false,
 	'secret_echoed' => strpos($r['body'], $secret) !== false || strpos($page_get['body'], $secret) !== false,
+];
+
+$help = $admin->request($pages['tools'], ['action' => 'assistance']);
+
+$out['tool_help'] = [
+	'winrm' => strpos($help['body'], 'WinRM (WS-Management) using HTTPS only') !== false,
+	'dcom'  => strpos($help['body'], 'Distributed COM') !== false,
 ];
 
 // The Device Template hook: the confirmation form posts back to the edit page.
@@ -345,16 +366,84 @@ if ($hooks > 0) {
 
 	$page = $admin->page('host_templates.php', ['action' => 'edit', 'id' => $template]);
 
+	$get = $admin->request('host_templates.php', ['action' => 'item_add_wq', 'host_template_id' => $template, 'wmi_query_id' => $query]);
+	$out['hook_add_get'] = ['code' => $get['code'], 'linked' => (int) db_fetch_cell_prepared('SELECT COUNT(*) FROM host_template_wmi_query WHERE host_template_id = ?', [$template])];
+
 	$admin->post('host_templates.php', ['host_template_id' => $template, 'wmi_query_id' => $query], $page['token'], ['action' => 'item_add_wq']);
 	$out['hook_linked'] = (int) db_fetch_cell_prepared('SELECT COUNT(*) FROM host_template_wmi_query WHERE host_template_id = ? AND wmi_query_id = ?', [$template, $query]);
 
 	$edit = $admin->request('host_templates.php', ['action' => 'edit', 'id' => $template]);
 	$out['hook_edit_lists'] = strpos($edit['body'], 'e2eq-new') !== false;
 
+	$get = $admin->request('host_templates.php', ['action' => 'item_remove_wq', 'host_template_id' => $template, 'id' => $query]);
+	$out['hook_remove_get'] = ['code' => $get['code'], 'linked' => (int) db_fetch_cell_prepared('SELECT COUNT(*) FROM host_template_wmi_query WHERE host_template_id = ?', [$template])];
+
 	$admin->post('host_templates.php', ['host_template_id' => $template, 'id' => $query], $page['token'], ['action' => 'item_remove_wq']);
 	$out['hook_unlinked'] = (int) db_fetch_cell_prepared('SELECT COUNT(*) FROM host_template_wmi_query WHERE host_template_id = ?', [$template]);
 }
 
 $out['log'] = wmi_e2e_log_since_boot();
+
+// Bulk Change Device Options writes host columns without the save hook. A
+// device editor without the WMI realm can neither attach an account that way
+// nor redirect a bound account by moving the device's hostname.
+wmi_e2e_add_user(USER_DEVICES, 'wmie2e_devices', PW, [CONSOLE, DEVICES]);
+
+$devices = new Wmi_E2e_Http($server['base']);
+$free    = WMI_E2E_ID + 40;
+$bound   = WMI_E2E_ID + 41;
+$account = WMI_E2E_ID + 30;
+$bulkq   = WMI_E2E_ID + 42;
+
+$out['devices_login'] = $devices->login('wmie2e_devices', PW);
+
+wmi_e2e_add_account($account, 'e2e-bulk', 'dom\\user', 'pw');
+wmi_e2e_add_query($bulkq, 'e2e-bulk', 'root\\\\CIMV2', 'SELECT Name,State FROM Win32_Service', 'Name');
+wmi_e2e_add_host($free, 0, 0, '127.0.0.2');
+wmi_e2e_add_host($bound, 0, $account, '127.0.0.1');
+wmi_e2e_answer($result);
+
+$bulk = function (int $device, array $fields) use ($devices): array {
+	$page = $devices->page('host.php');
+
+	return $devices->post('host.php', ['action' => 'actions', 'drp_action' => 4, 'selected_items' => serialize([(string) $device])] + $fields, $page['token']);
+};
+
+$bulk($free, ['t_wmi_account' => 'on', 'wmi_account' => $account]);
+$bulk($bound, ['t_hostname' => 'on', 'hostname' => '127.0.0.3']);
+
+$error   = null;
+$refresh = wmi_e2e_quiet(function () use ($bound, $bulkq, &$error) {
+	return run_store_wmi_query($bound, $bulkq, null, $error);
+});
+
+$out['bulk'] = [
+	'free_account'  => (int) db_fetch_cell_prepared('SELECT wmi_account FROM host WHERE id = ?', [$free]),
+	'bound_host'    => db_fetch_cell_prepared('SELECT hostname FROM host WHERE id = ?', [$bound]),
+	'refresh'       => $refresh,
+	'error'         => $error,
+	'winrm_calls'   => count(wmi_e2e_winrm_calls()),
+];
+
+// A WMI manager's bulk assignment binds the account to the device's hostname.
+$admin_page = $admin->page('host.php');
+$admin->post('host.php', ['action' => 'actions', 'drp_action' => 4, 'selected_items' => serialize([(string) $free]), 't_wmi_account' => 'on', 'wmi_account' => $account], $admin_page['token']);
+wmi_e2e_answer($result);
+
+$manager_error   = null;
+$manager_refresh = wmi_e2e_quiet(function () use ($free, $bulkq, &$manager_error) {
+	return run_store_wmi_query($free, $bulkq, null, $manager_error);
+});
+
+$edit_form = $admin->request('host.php', ['action' => 'edit', 'id' => $free]);
+
+$out['bulk_manager'] = [
+	'account' => (int) db_fetch_cell_prepared('SELECT wmi_account FROM host WHERE id = ?', [$free]),
+	'bound'   => db_fetch_cell_prepared('SELECT wmi_account_host FROM host WHERE id = ?', [$free]),
+	'refresh' => $manager_refresh,
+	'error'   => $manager_error,
+	'local'   => preg_replace('/:\d+$/', '', (string) (wmi_e2e_last_soap()['local'] ?? '')),
+	'field'   => strpos($edit_form['body'], "id='wmi_account'") !== false,
+];
 
 print "\n" . json_encode($out) . "\n";

@@ -215,7 +215,11 @@ jobs:
     - name: Run Pest Unit Tests
       env:
         WMI_E2E: '1'
+        # Per-process line dumps of the end-to-end entry points (pages,
+        # script-server scripts, poller) for the patch coverage gate.
+        WMI_E2E_COV: ${{ github.workspace }}/cacti/plugins/wmi/coverage/e2e
       run: |
+        mkdir -p "$WMI_E2E_COV"
         cd ${{ github.workspace }}/cacti
         "$CACTI_PEST_BIN" --configuration=plugins/wmi/phpunit.xml \
           --coverage-clover=plugins/wmi/coverage/clover.xml
@@ -232,7 +236,7 @@ jobs:
         git config --global --add safe.directory ${{ github.workspace }}/cacti/plugins/wmi
         docker run --rm --network none -v "$PWD:/plugin:ro" -w /plugin php:8.1-cli@sha256:76e563191d1ade120313a8736df24154d21da5155c0756f147c0b01bd19d9087 \
           phpdbg -qrr tests/bin/check-php-floor.php > coverage/php81-floor.json
-        php tests/bin/patch-coverage.php coverage/clover.xml "$BASE_REF" 100 coverage/php81-floor.json
+        php tests/bin/patch-coverage.php coverage/clover.xml "$BASE_REF" 100 coverage/php81-floor.json coverage/e2e
 
     - name: Upload coverage report
       if: always()

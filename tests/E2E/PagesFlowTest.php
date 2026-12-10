@@ -10,7 +10,7 @@
 /*
  * End-to-end page flows: real HTTP requests to PHP's built-in server serving
  * a real Cacti installation and database, logged in as real users, with a
- * fake wmic behind the Query Tool. It runs only when WMI_E2E=1 and an
+ * stand-in WinRM HTTPS listener behind the Query Tool. It runs only when WMI_E2E=1 and an
  * installed Cacti is present.
  */
 
@@ -139,7 +139,8 @@ describe('WMI pages through real requests', function () {
 
 		expect($o['shows_rows'])->toBeTrue();
 		expect($o['escapes_markup'])->toBeTrue();
-		expect($o['argv'])->toContain('//win-host.invalid');
+		expect($o['soap']['local'])->toStartWith('127.0.0.1:');
+		expect($o['soap']['filter'])->toBe('SELECT Name,State FROM Win32_Service');
 	});
 
 	it('never stores or echoes a password submitted to the tool', function () {
@@ -163,18 +164,17 @@ describe('WMI pages through real requests', function () {
 		expect($o['escaped'])->toBeTrue();
 	});
 
-	it('passes every namespace form from the tool to wmic with single backslashes', function (string $form) {
-		expect(wmi_e2e_pages()['tool_namespaces'][$form])->toBe(['--namespace=root\\CIMV2']);
+	it('maps every namespace form from the tool to the root/cimv2 resource URI', function (string $form) {
+		expect(wmi_e2e_pages()['tool_namespaces'][$form])->toBe('http://schemas.microsoft.com/wbem/wsman/1/wmi/root/cimv2/*');
 	})->with(['empty', 'single', 'double']);
 
-	it('passes the tool credentials to wmic in a private file, not as arguments', function () {
+	it('authenticates the tool query with the submitted account over NTLMv2 bound to TLS', function () {
 		$o = wmi_e2e_pages()['tool_run'];
 
-		expect(array_filter($o['argv'], fn ($a) => strpos($a, '--password') === 0 || strpos($a, '--user') === 0))->toBe(array());
-		expect($o['auth']['content'])->toStartWith("username=tool\npassword=T00l-secret-");
-		expect($o['auth']['content'])->toEndWith("domain=DOM\n");
-		expect($o['auth']['mode'])->toBe('600');
-		expect($o['auth']['exists'])->toBeFalse();
+		expect($o['ntlm']['ok'])->toBeTrue();
+		expect($o['ntlm']['cbt'])->toBe('match');
+		expect($o['ntlm']['user'])->toBe('DOM\\tool');
+		expect($o['soap']['user'])->toBe('DOM\\tool');
 	});
 
 	it('refuses hosts that are not an address or a name and runs nothing', function (string $host) {
@@ -184,14 +184,13 @@ describe('WMI pages through real requests', function () {
 		expect($o['calls'])->toBe(0);
 	})->with(['bad host', '-oProxy=x', 'a..b', 'fe80::1%eth0', '999.1.1.1', 'host;id']);
 
-	it('accepts short names, IPv4 and IPv6 hosts and passes them after the // prefix', function (string $host, string $expected) {
+	it('sends the tool query to the named IPv4, IPv6 or host name target', function (string $host, string $expected) {
 		expect(wmi_e2e_pages()['tool_hosts']['reached'][$host])->toBe($expected);
 	})->with([
-		['win-server', '//win-server'],
-		['[2001:db8::1]', '//2001:db8::1'],
-		['10.0.0.5', '//10.0.0.5'],
-		['srv.corp.local', '//srv.corp.local'],
-		['2001:0db8:0:0:0:0:0:1', '//2001:0db8:0:0:0:0:0:1'],
+		['127.0.0.1', '127.0.0.1'],
+		['127.0.0.2', '127.0.0.2'],
+		['LocalHost', '127.0.0.1'],
+		['[::1]', 'connect error'],
 	]);
 
 	it('does not run a tool query without a CSRF token or the WMI realm', function () {
@@ -205,9 +204,47 @@ describe('WMI pages through real requests', function () {
 		$o = wmi_e2e_pages()['tool_get'];
 
 		expect($o['ran'])->toBeFalse();
-		expect($o['wmic_calls'])->toBe(0);
+		expect($o['winrm_calls'])->toBe(0);
 		expect($o['shows_form'])->toBeTrue();
 		expect($o['secret_echoed'])->toBeFalse();
+	});
+
+	it('explains the WinRM HTTPS setup instead of DCOM in the tool help', function () {
+		$o = wmi_e2e_pages()['tool_help'];
+
+		expect($o['winrm'])->toBeTrue();
+		expect($o['dcom'])->toBeFalse();
+	});
+
+	it('refuses account and query deletes and template link changes sent by GET', function () {
+		$o = wmi_e2e_pages();
+
+		expect($o['acct_delete_get'])->toBe(['code' => 405, 'left' => 2]);
+		expect($o['query_delete_get'])->toBe(['code' => 405, 'left' => 2]);
+		expect($o['hook_add_get'])->toBe(['code' => 405, 'linked' => 0]);
+		expect($o['hook_remove_get'])->toBe(['code' => 405, 'linked' => 1]);
+	});
+
+	it('keeps bulk device changes by a non-WMI user from attaching or redirecting a WMI account', function () {
+		$o = wmi_e2e_pages();
+
+		expect($o['devices_login'])->toBeTrue();
+		expect($o['bulk']['free_account'])->toBe(0);
+		expect($o['bulk']['bound_host'])->toBe('127.0.0.3');
+		expect($o['bulk']['refresh'])->toBeFalse();
+		expect($o['bulk']['error'])->toBe('WMI account is not confirmed for this hostname; a user with WMI Management must save the device');
+		expect($o['bulk']['winrm_calls'])->toBe(0);
+	});
+
+	it('binds a bulk account assignment by a WMI manager so the device collects', function () {
+		$o = wmi_e2e_pages()['bulk_manager'];
+
+		expect($o['field'])->toBeTrue();
+		expect($o['account'])->toBe(900031);
+		expect($o['bound'])->toBe('127.0.0.2');
+		expect($o['error'])->toBeNull();
+		expect($o['refresh'])->toBeTrue();
+		expect($o['local'])->toBe('127.0.0.2');
 	});
 
 	it('builds the device template remove form with an id parameter and links and unlinks queries', function () {

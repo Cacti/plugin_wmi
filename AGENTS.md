@@ -16,7 +16,7 @@ When generating code for this repository:
 - **PHP**: Compatible with Cacti 1.2.x supported versions
 - **Platform**: Cacti Plugin Architecture ("WMI Information Collector")
 - **Database**: MySQL/MariaDB
-- **WMI**: Uses the `wmic` command on Linux collectors, or native WMI/COM on Windows Cacti servers
+- **WMI**: A native WinRM (WS-Management) over HTTPS client on Linux Cacti servers (`includes/winrm.php`, PHP curl and DOM), or PowerShell/CIM on Windows Cacti servers. There is no `wmic`/DCOM transport.
 
 ### Key Dependencies
 - Cacti core framework (`api_plugin_*`, `db_*`, `api_plugin_db_add_column()`)
@@ -26,10 +26,10 @@ When generating code for this repository:
 
 ```
 wmi/                 # Repository root (install to plugins/wmi/ in Cacti)
-├── script/          # External wmic/collection helper scripts
+├── script/          # Script-server collection helper scripts
 ├── templates/       # Data query/graph template XML
 ├── tests/           # Test suite
-├── includes/        # functions.php (core hook callbacks/logic), database.php (schema), linux_wmi.php (wmic/CIM client)
+├── includes/        # functions.php (core hook callbacks/logic), database.php (schema), linux_wmi.php (client and PowerShell/CIM transport), winrm.php (WinRM HTTPS transport and NTLMv2)
 ├── poller_wmi.php   # Background poller entry point (CLI)
 ├── wmi_accounts.php # WMI credential administration
 ├── wmi_queries.php  # WQL query administration
@@ -71,7 +71,7 @@ ALL PHP files MUST include the standard GPL v2 license header used throughout th
 ## Security Standards
 
 ### Credential Handling
-WMI accounts (`wmi_accounts.php`) store credentials used to authenticate to remote Windows hosts. Never log credential values, and ensure any shell invocation of `wmic` passes the username/password via `cacti_escapeshellarg()`, never raw string concatenation.
+WMI accounts (`wmi_accounts.php`) store credentials used to authenticate to remote Windows hosts. Never log credential values, and never pass them in a process argument or a shell command. The WinRM transport sends them only inside TLS; `kinit` receives the password on standard input. Keep certificate and host name verification on for every WinRM request, keep WinRM HTTPS-only on Linux, and do not add an option to disable either.
 
 ### SQL Query Security
 Use prepared statements for anything involving variable input:
@@ -126,7 +126,7 @@ api_plugin_register_realm('wmi', 'wmi_accounts.php,wmi_queries.php,wmi_tools.php
 ```
 
 ### Collection Path
-Collection is asynchronous relative to normal Cacti polling: results land in `host_wmi_cache`, which graphs/thresholds then read from — do not make graphing code call `wmic` synchronously on the request thread.
+Collection is asynchronous relative to normal Cacti polling: results land in `host_wmi_cache`, which graphs/thresholds then read from — do not make graphing code run WMI queries synchronously on the request thread.
 
 ## Best Practices
 
@@ -138,11 +138,14 @@ Collection is asynchronous relative to normal Cacti polling: results land in `ho
 ## Common Pitfalls to Avoid
 
 ```php
-// WRONG - building a wmic shell command from unescaped input
-exec("wmic -U $user%$pass //$host \"$query\"");
+// WRONG - shelling out to a WMI client or turning off TLS verification
+exec('wmic -U ' . $user . '%' . $pass . ' //' . $host . ' "' . $query . '"');
+curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
 
-// CORRECT
-exec('wmic -U ' . cacti_escapeshellarg($user . '%' . $pass) . ' //' . cacti_escapeshellarg($host) . ' ' . cacti_escapeshellarg($query));
+// CORRECT - run queries through Linux_WMI and its transport
+$wmi          = new Linux_WMI($host_id);
+$wmi->command = $query;
+$rows         = $wmi->fetch();
 ```
 
 ## Version Control
