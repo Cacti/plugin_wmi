@@ -73,6 +73,7 @@ function plugin_wmi_install() {
 	api_plugin_register_realm('wmi', 'wmi_accounts.php,wmi_queries.php,wmi_tools.php', __('WMI Management', 'wmi'), 1);
 
 	plugin_wmi_setup_tables();
+	plugin_wmi_migrate_settings();
 }
 
 /**
@@ -168,9 +169,23 @@ function plugin_wmi_upgrade() {
 
 	require_once(__DIR__ . '/includes/database.php');
 	plugin_wmi_setup_tables();
+	plugin_wmi_migrate_settings();
 	wmi_prune_files();
 
 	return true;
+}
+
+/**
+ * Settings changes for the 2.0 transport: the wmic client is gone, so its
+ * path setting is removed, and WinRM defaults to HTTPS unless an
+ * administrator already chose a value.
+ */
+function plugin_wmi_migrate_settings(): void {
+	db_execute("DELETE FROM settings WHERE name = 'path_wmi'");
+
+	if (!db_fetch_cell("SELECT COUNT(*) FROM settings WHERE name = 'wmi_winrm_ssl'")) {
+		db_execute("INSERT INTO settings (name, value) VALUES ('wmi_winrm_ssl', 'on')");
+	}
 }
 
 
@@ -527,9 +542,9 @@ function wmi_config_settings() {
 		],
 		'wmi_winrm_ssl' => [
 			'friendly_name' => __('Use WinRM over HTTPS', 'wmi'),
-			'description'   => __('Default for accounts that inherit server settings. Configure and trust the target certificate; certificate checks are not disabled.', 'wmi'),
+			'description'   => __('Default for accounts that inherit server settings. A Linux Cacti server only supports HTTPS. The target certificate must be trusted; certificate checks are not disabled.', 'wmi'),
 			'method'        => 'checkbox',
-			'default'       => ''
+			'default'       => 'on'
 		],
 		'wmi_winrm_port' => [
 			'friendly_name' => __('WinRM Port Override', 'wmi'),
@@ -548,6 +563,13 @@ function wmi_config_settings() {
 				'Kerberos'  => __('Kerberos', 'wmi'),
 				'Basic'     => __('Basic (HTTPS only)', 'wmi')
 			]
+		],
+		'wmi_winrm_cafile' => [
+			'friendly_name' => __('WinRM CA Certificate File', 'wmi'),
+			'description'   => __('Optional PEM file with the CA certificates that issued the WinRM HTTPS certificates of your Windows hosts. Leave blank to use the system trust store of the Cacti server.', 'wmi'),
+			'method'        => 'filepath',
+			'max_length'    => '255',
+			'default'       => ''
 		]
 	];
 
@@ -558,16 +580,6 @@ function wmi_config_settings() {
 	} else {
 		$settings['misc'] = $temp;
 	}
-
-	$settings['path'] ??= [];
-
-	$settings['path']['path_wmi'] = [
-		'friendly_name' => __('WMI Client (wmic) Path', 'wmi'),
-		'description'   => __('The path to the wmic binary used to query Windows devices from a Linux Cacti server.', 'wmi'),
-		'method'        => 'filepath',
-		'max_length'    => '255',
-		'default'       => '/usr/bin/wmic'
-	];
 }
 
 /**

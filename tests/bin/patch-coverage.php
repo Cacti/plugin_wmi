@@ -22,7 +22,13 @@
  * how well a change is tested.  What a reviewer wants to know is whether the
  * lines this branch adds are exercised, which is what this measures.
  *
- * Usage: php tests/bin/patch-coverage.php <clover.xml> <base-ref> [min-percent] [floor-coverage.json]
+ * Usage: php tests/bin/patch-coverage.php <clover.xml> <base-ref> [min-percent] [floor-coverage.json] [e2e-dump-dir]
+ *
+ * The optional dump directory holds the per-process line dumps that
+ * tests/E2E/coverage_prepend.php writes when the end-to-end suites run with
+ * WMI_E2E_COV set. Entry points that cannot load in the unit process (the
+ * console pages, the script-server scripts and the poller) are measured
+ * through them.
  *
  * Exits 1 if coverage is below the threshold, 2 on bad input.
  */
@@ -116,7 +122,7 @@ $measured = [];
 $floor_hits = [];
 
 // PHP 8.1 takes the early returns that the supported-runtime suite cannot reach.
-if (isset($argv[4])) {
+if (isset($argv[4]) && $argv[4] !== '') {
 	$floor = json_decode(file_get_contents($argv[4]), true, 512, JSON_THROW_ON_ERROR);
 	if (($floor['sha256'] ?? '') !== hash_file('sha256', __DIR__ . '/../../setup.php') || empty($floor['hits'])) {
 		fwrite(STDERR, "Missing or mismatched PHP floor coverage\n");
@@ -125,35 +131,74 @@ if (isset($argv[4])) {
 	$floor_hits = $floor['hits'];
 }
 
+/*
+ * Line state per repository-relative file: true when a statement line ran,
+ * false when it is executable but did not run.
+ */
+$lines = [];
+
 foreach ($clover->xpath('//file') as $file) {
-	$path     = (string) $file['name'];
-	$relative = null;
+	$path = (string) $file['name'];
 
 	foreach (array_keys($changed) as $candidate) {
 		if ($path === $candidate || substr($path, -strlen('/' . $candidate)) === '/' . $candidate) {
-			$relative = $candidate;
+			$measured[$candidate] = true;
+
+			foreach ($file->line as $line) {
+				// Only statement lines are measurable; method markers double-count.
+				if ((string) $line['type'] === 'stmt') {
+					$number = (int) $line['num'];
+
+					$lines[$candidate][$number] = ($lines[$candidate][$number] ?? false) || (int) $line['count'] > 0;
+				}
+			}
 
 			break;
 		}
 	}
+}
 
-	if ($relative === null) {
-		continue;
+// End-to-end dumps: per driver, per process, { file: { lines: { n: 1 ran | -1 not run | -2 dead } } }.
+if (isset($argv[5])) {
+	if (!is_dir($argv[5])) {
+		fwrite(STDERR, "cannot read end-to-end coverage dumps: {$argv[5]}\n");
+
+		exit(2);
 	}
 
-	$measured[$relative] = true;
+	foreach (glob(rtrim($argv[5], '/') . '/*/*.json') ?: [] as $dump) {
+		$data = json_decode((string) file_get_contents($dump), true);
 
-	foreach ($file->line as $line) {
-		$number = (int) $line['num'];
+		foreach (is_array($data) ? $data : [] as $relative => $entry) {
+			if (!isset($changed[$relative])) {
+				continue;
+			}
 
-		// Only statement lines are measurable; method markers double-count.
-		if ((string) $line['type'] !== 'stmt' || !isset($changed[$relative][$number])) {
+			$measured[$relative] = true;
+
+			$source = file($relative, FILE_IGNORE_NEW_LINES) ?: [];
+
+			foreach ($entry['lines'] ?? [] as $number => $state) {
+				// Xdebug reports a closing brace when every path returns earlier.
+				if ((int) $state === -2 || in_array(trim($source[(int) $number - 1] ?? ''), ['}', '};', '{'], true)) {
+					continue;
+				}
+
+				$lines[$relative][(int) $number] = ($lines[$relative][(int) $number] ?? false) || (int) $state === 1;
+			}
+		}
+	}
+}
+
+foreach ($lines as $relative => $states) {
+	foreach ($states as $number => $ran) {
+		if (!isset($changed[$relative][$number])) {
 			continue;
 		}
 
 		$total++;
 
-		if ((int) $line['count'] > 0 || ($relative === 'setup.php' && ($floor_hits[$number] ?? 0) > 0)) {
+		if ($ran || ($relative === 'setup.php' && ($floor_hits[$number] ?? 0) > 0)) {
 			$covered++;
 		} else {
 			$missing[] = $relative . ':' . $number;

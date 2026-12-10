@@ -2,8 +2,13 @@
 
 The WMI Plugin queries Windows devices over WMI from the Cacti poller. It runs
 asynchronously to the Cacti data collection and stores the results in cache
-tables. It collects over WMI using one of two transports, chosen automatically
-from the Cacti server's operating system (see Transports below).
+tables. A Linux Cacti server collects over WinRM (WS-Management) using HTTPS;
+a Windows Cacti server uses PowerShell and CIM (see Transports below).
+
+> **Version 2.0 removes the Linux `wmic` (DCOM) client.** Linux Cacti servers
+> must reach every Windows device over WinRM HTTPS. Plan the WinRM setup in
+> [WinRM setup for a Linux Cacti server](#winrm-setup-for-a-linux-cacti-server)
+> before upgrading.
 
 ### WARNING: Development in progress
 
@@ -16,7 +21,7 @@ This README describes the `develop` source branch.
 
 | Code | Plugin version | Minimum Cacti declared in `INFO` |
 | --- | --- | --- |
-| [Source branch](https://github.com/Cacti/plugin_wmi/blob/develop/INFO) | 1.1 | 1.1.4 |
+| [Source branch](https://github.com/Cacti/plugin_wmi/blob/develop/INFO) | 2.0 | 1.1.4 |
 
 No GitHub release is published for this repository. The source version above
 is not a published-release designation. Follow the development caveats and
@@ -41,8 +46,13 @@ See [CHANGELOG.md](https://github.com/Cacti/plugin_wmi/blob/develop/CHANGELOG.md
   releases.  CI runs against the 1.2.x branch.
 - The MariaDB or MySQL server Cacti already uses.  One of the plugin's tables,
   `wmi_processes`, uses the MEMORY engine.
-- For a Linux Cacti server, a `wmic` client at the configured `path_wmi` path
-  (default `/usr/bin/wmic`; see Transports).  For a Windows Cacti server, PowerShell.
+- For a Linux Cacti server: the PHP `curl` and `dom` extensions (curl built
+  with OpenSSL, as every distribution ships it), and for Kerberos only, PHP
+  curl with GSS-API support plus the MIT Kerberos client tools (`kinit`, from
+  `krb5-workstation` or `krb5-user`).  No other WMI client is needed.
+- For a Windows Cacti server, PowerShell.
+- Windows devices that accept WinRM: an HTTPS listener for a Linux Cacti
+  server (see [WinRM setup for a Linux Cacti server](#winrm-setup-for-a-linux-cacti-server)).
 
 ## Known issues
 
@@ -85,8 +95,9 @@ Cacti's `host` table, registers the WMI Management realm and the plugin's
 hooks, and adds two data input methods, `Get WMI Data` and `Get WMI Data
 (Indexed)`.
 
-Make certain that the `wmic` binary is installed if the Cacti server runs on
-Linux.
+On a Linux Cacti server, prepare WinRM HTTPS on the Windows devices and the
+Cacti server before adding devices; see
+[WinRM setup for a Linux Cacti server](#winrm-setup-for-a-linux-cacti-server).
 
 ## Upgrade
 
@@ -95,7 +106,24 @@ Replace the plugin files.  Cacti does not call the plugin's
 the plugin version changes during its database audit/upgrade process. This
 release provisions the WinRM account and poll-health columns through the
 idempotent plugin schema setup. Run the Cacti database audit/upgrade after
-replacing the files. Files that a newer release no longer ships (`functions.php`
+replacing the files.
+
+Upgrading to 2.0 from an earlier version on a Linux Cacti server:
+
+- The `wmic` transport and its **WMI Client (wmic) Path** setting
+  (`path_wmi`) are removed; the upgrade deletes the setting.  Uninstall the
+  `wmic` package if nothing else uses it.
+- Queries run over WinRM HTTPS.  Configure every Windows device first
+  ([WinRM setup](#winrm-setup-for-a-linux-cacti-server)); devices that only
+  answered DCOM fail with a connection error until they do.
+- **Use WinRM over HTTPS** is turned on by the upgrade unless it was already
+  saved.  If it was saved as off, or an account is set to **HTTP**, those
+  queries fail with `WinRM from a Linux Cacti server requires HTTPS` until
+  HTTPS is selected.
+- `PDH` counter queries need a Windows Cacti server.  On Linux, query the
+  `Win32_PerfFormattedData_*` classes with WQL instead.
+
+Files that a newer release no longer ships (`functions.php`
 and `linux_wmi.php` in the plugin root, listed under `tombstones` in
 `manifest.json`) are not removed; delete them by hand.
 
@@ -114,33 +142,165 @@ Each query runs through a transport, chosen automatically from the Cacti
 server's operating system.  Code that constructs `Linux_WMI` directly can pass
 an explicit transport instead.
 
-- **wmic** (default on a Linux server).  Uses the Linux `wmic` client to reach
-  Windows hosts over DCOM.  Windows 11 24H2 and later no longer include the
-  Windows WMIC utility, but WMI itself remains supported.  The utility's
-  removal does not remove the remote WMI service used by this Linux-side
-  client ([Microsoft's WMIC and WMI notes](https://learn.microsoft.com/en-us/windows/win32/wmisdk/wmic)).
-  Hosts that enforce current DCOM authentication hardening may still reject
-  this legacy transport.  The client does not appear in the Debian 12 or
-  Ubuntu 18.04 package lists, so install it from your own package source or
-  build it.  The Query Tool and poller use `path_wmi`, defaulting to
-  `/usr/bin/wmic`; set it in the **WMI Client (wmic) Path** field on the Paths tab
-  of Settings.
-  Credentials normally go in a private temporary authentication file.  If the
-  plugin cannot create that file, it warns and falls back to `--user` and
-  `--password` arguments, which local users may see in the process list.
-- **PowerShell / CIM** (default on a Windows server).  Runs `powershell.exe`
-  and uses `Get-CimInstance`.  This transport requires the Cacti server to run
+- **WinRM over HTTPS** (Linux server).  A native WS-Management client in
+  `includes/winrm.php` sends the WQL query to `https://<device>:5986/wsman`
+  (or the configured port) with the WS-Enumeration Enumerate and Pull
+  operations, through PHP's curl extension.  No external program runs and no
+  shell is involved.  The certificate and host name of the device are always
+  verified; there is no option to turn that off.  Authentication:
+  - **Negotiate** (default): NTLMv2 inside TLS, bound to the device's
+    certificate (Extended Protection channel binding).  Works with local and
+    domain accounts.
+  - **Kerberos**: the plugin runs `kinit` with the account's password into a
+    private, per-query credential cache, then curl authenticates with
+    SPNEGO.  Needs the device's fully qualified name.
+  - **Basic**: user name and password inside TLS.  Local accounts only, and
+    the device must have Basic enabled.
+  Plain HTTP (port 5985) is refused: without NTLM or Kerberos message
+  encryption, which this client does not implement, HTTP would expose the
+  data, and with Basic the password.  `PDH` counter queries are not available
+  on this transport.
+- **PowerShell / CIM** (Windows server).  Runs `powershell.exe` and uses
+  `Get-CimInstance`.  This transport requires the Cacti server to run
   Windows.  Microsoft's [Get-CimInstance platform requirements](https://learn.microsoft.com/en-us/powershell/module/cimcmdlets/get-ciminstance?view=powershell-7.5)
   document the CIM cmdlets as Windows-only.  Remote Windows targets need WinRM
   configured and reachable.  Use Kerberos with domain hostnames where
   available.  For connections without Kerberos, configure WinRM HTTPS or a
   narrowly scoped TrustedHosts entry ([PowerShell remoting guidance](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_remote_troubleshooting?view=powershell-7.5)).
-  The Authentication account form can override SSL, port, and authentication
-  per credential account, or inherit the Settings > Misc defaults. Basic is
-  rejected unless HTTPS is selected; certificate validation remains enabled.
-  Leave the port blank to use the Windows default for the selected transport.
   Credentials and device-supplied values pass through the child process
   environment and a fixed script on standard input, never on the command line.
+
+Both transports read the same settings.  The Authentication account form can
+override HTTPS, port and authentication per credential account, or inherit the
+Settings > Misc defaults.  Basic is rejected unless HTTPS is selected.  Leave
+the port blank to use the Windows default for the selected transport (5986 for
+HTTPS).
+
+## WinRM setup for a Linux Cacti server
+
+A Linux Cacti server reaches each Windows device over WinRM HTTPS.  Do the
+steps below once per device (or once through Group Policy), then once on the
+Cacti server.  Commands run in an elevated PowerShell on the Windows device
+unless noted.
+
+### 1. Give the device a certificate
+
+The listener needs a certificate whose subject or subject alternative name is
+the name Cacti uses for the device (the Device's Hostname field), with the
+Server Authentication purpose.
+
+- **With an enterprise CA** (recommended): enroll a computer certificate
+  (for example through Active Directory Certificate Services autoenrollment)
+  that contains the device's fully qualified name.
+- **Without a CA**: create a self-signed certificate.  Use every name and
+  address Cacti may use for the device:
+
+  ```powershell
+  $cert = New-SelfSignedCertificate -DnsName 'winsrv1.example.com','winsrv1' `
+      -CertStoreLocation Cert:\LocalMachine\My -KeyExportPolicy NonExportable `
+      -NotAfter (Get-Date).AddYears(5)
+  Export-Certificate -Cert $cert -FilePath C:\winsrv1-winrm.cer
+  ```
+
+  Copy `winsrv1-winrm.cer` to the Cacti server for step 5.
+
+### 2. Create the HTTPS listener and open the firewall
+
+```powershell
+# Use the thumbprint of the certificate from step 1
+$thumb = (Get-ChildItem Cert:\LocalMachine\My |
+    Where-Object { $_.Subject -eq 'CN=winsrv1.example.com' }).Thumbprint
+Enable-PSRemoting -SkipNetworkProfileCheck -Force
+New-Item -Path WSMan:\localhost\Listener -Transport HTTPS -Address * `
+    -CertificateThumbPrint $thumb -Force
+New-NetFirewallRule -DisplayName 'WinRM HTTPS (Cacti)' -Direction Inbound `
+    -Protocol TCP -LocalPort 5986 -RemoteAddress <cacti-server-ip> -Action Allow
+```
+
+`winrm quickconfig -transport:https` does the same when a suitable
+certificate is already installed.  Check the result with
+`winrm enumerate winrm/config/listener`.
+
+### 3. Choose the authentication
+
+| Account type | Authentication | Device settings |
+| --- | --- | --- |
+| Domain account | **Kerberos** (preferred) or **Negotiate** | Nothing extra; both are enabled by default. |
+| Local account | **Negotiate** | Nothing extra for the built-in Administrator.  For other local administrators, remote UAC filtering applies: grant the WMI rights in step 4, or set `LocalAccountTokenFilterPolicy`. |
+| Local account | **Basic** | `Set-Item WSMan:\localhost\Service\Auth\Basic $true` |
+
+Leave `AllowUnencrypted` off; this client never needs it.  Extended
+Protection (`CbtHardeningLevel` Strict) is supported.
+
+### 4. Let the account read WMI without being an administrator
+
+A least-privilege account needs to connect to WinRM and read the WMI
+namespaces your queries use:
+
+1. Add the account to the device's **Remote Management Users** group (or the
+   domain group you use for it through Group Policy).
+2. Run `wmimgmt.msc`, open **WMI Control > Properties > Security**, select
+   `Root\CIMV2` (and any other namespace your queries use), click
+   **Security**, add the account and allow **Enable Account** and
+   **Remote Enable**.  Apply to the namespace and its subnamespaces.
+3. Performance classes (`Win32_PerfFormattedData_*`) also need the account in
+   the **Performance Monitor Users** group.
+
+### 5. Prepare the Cacti server
+
+1. Trust the device certificates.  Either add the issuing CA (or each
+   self-signed certificate) to the system trust store:
+
+   ```sh
+   # RHEL, AlmaLinux, Rocky, Fedora
+   cp winsrv1-winrm.cer /etc/pki/ca-trust/source/anchors/winsrv1-winrm.crt
+   update-ca-trust
+   # Debian, Ubuntu (the file must be PEM; convert a DER .cer first)
+   openssl x509 -inform DER -in winsrv1-winrm.cer -out /usr/local/share/ca-certificates/winsrv1-winrm.crt
+   update-ca-certificates
+   ```
+
+   or put the PEM certificates in one file readable by the poller and web
+   server users, and set **Console > Configuration > Settings > Misc >
+   WinRM CA Certificate File** to it.
+2. Make sure the Device Hostname matches a name in the certificate.  An IP
+   address works only when the certificate lists that address.
+3. In **Settings > Misc**, keep **Use WinRM over HTTPS** checked and choose
+   the default **WinRM Authentication**.  Set **WinRM Port Override** only if
+   the listener does not use 5986.
+4. For **Kerberos**, install the Kerberos client tools
+   (`dnf install krb5-workstation` or `apt install krb5-user`), configure
+   `/etc/krb5.conf` for the realm (or rely on DNS SRV records), and check that
+   PHP curl has GSS-API support:
+
+   ```sh
+   php -r 'var_dump((bool) (curl_version()["features"] & CURL_VERSION_SPNEGO));'
+   ```
+
+   Enter the account as `user@REALM` (or `DOMAIN\user` when the NetBIOS
+   domain name equals the realm), and use fully qualified device names.
+5. Create the account under **Console > Data Collection > WMI Queries >
+   Authentication**, pick it on each Device, and run a query from
+   **Console > Utilities > WMI Query Tool** to confirm the setup.
+
+From the Cacti server, `curl -sS -o /dev/null -w '%{http_code}\n' -X POST
+https://winsrv1.example.com:5986/wsman` (add `--cacert <file>` when you use
+the CA file setting) prints `401` when the listener is reachable and its
+certificate is trusted.
+
+### Troubleshooting
+
+| Message | Cause and fix |
+| --- | --- |
+| `WinRM from a Linux Cacti server requires HTTPS` | The account or the Settings default selects HTTP.  Select HTTPS. |
+| `The WinRM HTTPS certificate is not trusted or does not match the host name` | Trust the issuing CA (step 5) and make the Device Hostname match a name in the certificate. |
+| `Unable to connect to WinRM over HTTPS` | No HTTPS listener, a firewall in the way, or the wrong port (step 2). |
+| `WinRM authentication failed (HTTP 401) using Negotiate` | Wrong user name or password, the account may not use WinRM (step 4), or NTLM is restricted by policy (use Kerberos). |
+| `WinRM authentication failed (HTTP 401) using Kerberos` | No ticket for the device: use the fully qualified name, check `/etc/krb5.conf` and PHP curl's GSS-API support. |
+| `Kerberos login failed: ...` | The `kinit` error for the account, such as a wrong password or an unknown realm. |
+| `WinRM request failed (HTTP 500): WinRM fault: Access denied` | The account lacks WMI namespace rights (step 4). |
+| `WinRM fault: Invalid class` or `Invalid namespace` | The class or namespace does not exist on that Windows version. |
+| `WinRM did not respond within 120 seconds` | The device or the query is too slow; narrow the query. |
 
 ### Windows performance counter collection
 
@@ -169,7 +329,9 @@ with 15-second sampling for troubleshooting, while System Insights uses
 15-minute intervals for its retained server telemetry. Choose the sampling
 interval based on the operational need and Cacti poller load.
 
-To collect a native PDH counter, create a query with `PDH` as its namespace and
+Native PDH collection needs a Windows Cacti server; on a Linux Cacti server use
+the `Win32_PerfFormattedData_*` classes above.  To collect a native PDH counter
+on a Windows Cacti server, create a query with `PDH` as its namespace and
 one or more counter paths, one per line, in the Query field. The Windows-hosted
 PowerShell collector invokes `Get-Counter` remotely over WinRM, collects two
 samples one second apart, and returns the formatted value and timestamp from
@@ -199,14 +361,23 @@ failure counts reset after the next successful poll.
 
 ### Windows validation matrix
 
-Before releasing changes to the Windows transport, run the collector from a
-Windows Server Cacti host against a current Windows 11 target and Windows
-Server 2025 target. Verify WQL collection over HTTP/Negotiate and HTTPS/Kerberos,
-Basic over HTTPS, a rejected Basic-over-HTTP configuration, alternate ports,
-invalid credentials, denied counter paths, empty results, response-size limits,
-timeouts, and Process V2 paths with `Path,Instance` as the primary key. This is
-a manual lab matrix; the plugin's current CI does not run on Windows and these
-target combinations are not claimed as tested here.
+Before releasing changes to a transport, run the collector against a current
+Windows 11 target and a Windows Server 2025 target:
+
+- From a Linux Cacti host: HTTPS with Negotiate (local and domain accounts),
+  Kerberos and Basic; an untrusted certificate; a refused HTTP configuration;
+  alternate ports; invalid credentials; a least-privilege account; empty
+  results; response-size limits and timeouts.
+- From a Windows Server Cacti host: WQL over HTTP/Negotiate and
+  HTTPS/Kerberos, Basic over HTTPS, a rejected Basic-over-HTTP configuration,
+  denied counter paths and Process V2 paths with `Path,Instance` as the
+  primary key.
+
+This is a manual lab matrix.  CI tests the Linux transport against a stand-in
+WinRM HTTPS listener (`tests/support/fake_winrm_server.php`) that checks
+NTLMv2 and the channel binding the way Windows does, and the NTLMv2
+computation against the MS-NLMP test vectors; it does not run Windows, and
+these target combinations are not claimed as tested here.
 
 ## Usage
 
@@ -242,21 +413,20 @@ permissions. A database dump includes the reversible WMI credentials.
 
 ## Settings
 
-The plugin adds six settings to the Misc tab of Settings:
+The plugin adds seven settings to the Misc tab of Settings:
 
 | Setting | Name | Default | Effect |
 |---------|------|---------|--------|
 | Enable WMI Data Collection | `wmi_enabled` | on | Not read by any code yet. |
 | Concurrent Processes | `wmi_processes` | 10 | Most collector processes that run at once (1 to 10, then steps of 5 up to 50). |
 | Auto Create WMI Queries | `wmi_autocreate` | on | Read by a hook that does nothing yet, so queries are not created automatically. |
-| Use WinRM over HTTPS | `wmi_winrm_ssl` | off | Default for accounts that inherit server settings. |
+| Use WinRM over HTTPS | `wmi_winrm_ssl` | on | Default for accounts that inherit server settings.  A Linux Cacti server supports HTTPS only. |
 | WinRM Port Override | `wmi_winrm_port` | blank | Default port override for accounts that inherit server settings; blank uses the Windows default. |
 | WinRM Authentication | `wmi_winrm_auth` | Negotiate | Default for accounts that inherit server settings: Negotiate, Kerberos or Basic (HTTPS only). |
+| WinRM CA Certificate File | `wmi_winrm_cafile` | blank | PEM file of CA certificates trusted for device WinRM HTTPS certificates; blank uses the system trust store. |
 
 The poller also reads `wmi_autopurge` (when `on`, it deletes cache rows of
-devices that no longer exist), which has no field on the Settings page.  The
-Query Tool and poller read `path_wmi`, which is the **WMI Client (wmic) Path**
-field on the Paths tab.
+devices that no longer exist), which has no field on the Settings page.
 
 ## Data collection
 
@@ -349,12 +519,17 @@ set to `1.2.x` or `develop`:
 
 `<pest>` is the Pest binary of Cacti's `tests/tools/plugin-harness` for Cacti
 1.2.x, or `include/vendor/bin/pest` in a Cacti develop checkout installed with
-its development dependencies.  The patch coverage check then compares against
-Git, so run it from the plugin directory; it fails when the lines a change adds
-are not all covered:
+its development dependencies.  With `WMI_E2E=1` and an installed Cacti and
+database, the end-to-end suites also run the collector, the poller, the
+console pages and the script-server scripts against a stand-in WinRM HTTPS
+listener; set `WMI_E2E_COV=<dir>` (an existing directory) to record which
+plugin lines those processes ran.  The patch coverage check then compares
+against Git, so run it from the plugin directory; it fails when the lines a
+change adds are not all covered by the unit report or the end-to-end dumps:
 
 ```
-php tests/bin/patch-coverage.php coverage/clover.xml <base-ref> 100
+WMI_E2E=1 WMI_E2E_COV=$PWD/plugins/wmi/coverage/e2e <pest> --configuration=plugins/wmi/phpunit.xml --coverage-clover=plugins/wmi/coverage/clover.xml
+php tests/bin/patch-coverage.php coverage/clover.xml <base-ref> 100 '' coverage/e2e
 ```
 
 ## Authors

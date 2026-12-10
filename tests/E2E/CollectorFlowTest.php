@@ -9,7 +9,8 @@
 
 /*
  * End-to-end collector flow: a real Cacti installation and database, the
- * real poller_wmi.php master and child processes, and a fake wmic executable.
+ * real poller_wmi.php master and child processes, and a stand-in WinRM HTTPS
+ * listener.
  * It needs the installed Cacti tree and database the CI workflow starts, so
  * it runs only when WMI_E2E=1 and include/config.php is present.
  */
@@ -44,22 +45,21 @@ describe('cache refresh against a real Cacti', function () {
 		expect($o['present0'])->toBe(0);
 	});
 
-	it('passes the credentials and query to wmic', function () {
-		$argv = wmi_e2e_collector()['first']['argv'];
-
-		expect($argv)->not->toContain('--user=dom\\user');
-		expect($argv)->not->toContain('--password=pw');
-		expect($argv)->toContain('//winsrv1.invalid');
-		expect($argv)->toContain('SELECT Name,State FROM Win32_Service');
-	});
-
-	it('hands the credentials to wmic in a private file that is gone afterwards', function () {
+	it('sends the query to the device over WinRM as the account and pages through the result', function () {
 		$o = wmi_e2e_collector();
 
-		expect(array_filter($o['first']['argv'], fn ($a) => strpos($a, '--authentication-file=') === 0))->toHaveCount(1);
-		expect($o['first_auth']['content'])->toBe("username=user\npassword=pw\ndomain=dom\n");
-		expect($o['first_auth']['mode'])->toBe('600');
-		expect($o['first_auth']['exists'])->toBeFalse();
+		expect($o['first']['soap']['local'])->toStartWith('127.0.0.1:');
+		expect($o['first']['soap']['user'])->toBe('dom\\user');
+		expect($o['first_operations'])->toBe(['Enumerate', 'Pull']);
+		expect($o['first']['soap']['resource'])->toBe('http://schemas.microsoft.com/wbem/wsman/1/wmi/root/cimv2/*');
+	});
+
+	it('authenticates with NTLMv2 bound to the TLS certificate', function () {
+		$o = wmi_e2e_collector()['first_ntlm'];
+
+		expect($o['ok'])->toBeTrue();
+		expect($o['cbt'])->toBe('match');
+		expect($o['user'])->toBe('dom\\user');
 	});
 
 	it('runs the script-server scripts from the command line against the cache data', function (string $script) {
@@ -119,13 +119,13 @@ describe('cache refresh against a real Cacti', function () {
 		expect(wmi_e2e_collector()['key_duplicate_state'])->toBe('Stopped');
 	});
 
-	it('passes every namespace form to wmic with single backslashes', function (string $form, string $expected) {
-		expect(wmi_e2e_collector()['namespaces'][$form])->toBe(['--namespace=' . $expected]);
+	it('maps every namespace form to the WMI resource URI', function (string $form, string $expected) {
+		expect(wmi_e2e_collector()['namespaces'][$form])->toBe('http://schemas.microsoft.com/wbem/wsman/1/wmi/' . $expected . '/*');
 	})->with([
-		'doubled backslash' => ['double', 'root\\CIMV2'],
-		'single backslash'  => ['single', 'root\\CIMV2'],
-		'empty'             => ['empty', 'root\\CIMV2'],
-		'another namespace' => ['cluster', 'root\\MSCluster'],
+		'doubled backslash' => ['double', 'root/cimv2'],
+		'single backslash'  => ['single', 'root/cimv2'],
+		'empty'             => ['empty', 'root/cimv2'],
+		'another namespace' => ['cluster', 'root/mscluster'],
 	]);
 
 	it('leaves the cache alone without an account or a query', function () {
@@ -147,7 +147,8 @@ describe('cache refresh against a real Cacti', function () {
 	it('logs why a query failed', function () {
 		$log = wmi_e2e_collector()['log'];
 
-		expect($log)->toContain('WMI Query[900001] for Device[900001] failed: ERROR: WMI Returned no Data');
+		expect($log)->toContain('WMI Query[900001] for Device[900001] failed: ERROR: WinRM returned a response that is not valid SOAP');
+		expect($log)->toContain('failed: ERROR: WinRM request failed (HTTP 500): WinRM fault: Access denied');
 		expect($log)->toContain('failed: ERROR: ');
 	});
 });
@@ -220,7 +221,7 @@ describe('poller master and child against a real Cacti', function () {
 	it('skips down and disabled devices and drops the cache of a down device', function () use ($polled) {
 		$o = wmi_e2e_collector()['skipped_hosts'];
 
-		expect($o['output'])->toContain("wmi-e2e-900003[winsrv3.invalid]");
+		expect($o['output'])->toContain("wmi-e2e-900003[127.0.0.3]");
 		expect($o['output'])->not->toContain('wmi-e2e-900001');
 		expect($o['output'])->not->toContain('wmi-e2e-900002');
 		expect($o['state']['cache']['900001'])->toBe(['svc' => [], 'prc' => []]);

@@ -445,9 +445,9 @@ function run_store_wmi_query($host_id, $wmi_query_id, $transport = null, &$error
 		$indexes   = [];
 
 		// Linux_WMI self-selects the PowerShell/CIM transport on a Windows
-		// Cacti server and the wmic shell transport otherwise (see
-		// Linux_WMI::default_transport()), so the same client is used here
-		// regardless of $config['cacti_server_os'].
+		// Cacti server and the native WinRM over HTTPS transport otherwise
+		// (see Linux_WMI::default_transport()), so the same client is used
+		// here regardless of $config['cacti_server_os'].
 		$wmi              = new Linux_WMI('', $transport);
 		$wmi->hostname    = $host;
 		$wmi->username    = $username;
@@ -463,11 +463,6 @@ function run_store_wmi_query($host_id, $wmi_query_id, $transport = null, &$error
 		}
 		$wmi->querynspace = $namespace;
 		$wmi->command     = $command;
-		$wmi->binary      = read_config_option('path_wmi');
-
-		if ($wmi->binary == '') {
-			$wmi->binary = '/usr/bin/wmic';
-		}
 
 		if ($wmi->querynspace == '') {
 			$wmi->querynspace = 'root\\\\CIMV2';

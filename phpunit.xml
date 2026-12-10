@@ -19,7 +19,6 @@
             <directory>tests/Integration</directory>
             <directory>tests/E2E</directory>
             <file>tests/test_tab_wrapper.php</file>
-            <file>tests/WmiCommandInjectionTest.php</file>
             <file>tests/WmiPowerShellTransportTest.php</file>
         </testsuite>
     </testsuites>
@@ -34,6 +33,7 @@
             <file>setup.php</file>
             <file>includes/functions.php</file>
             <file>includes/linux_wmi.php</file>
+            <file>includes/winrm.php</file>
         </include>
     </source>
 </phpunit>

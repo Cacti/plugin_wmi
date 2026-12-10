@@ -44,6 +44,10 @@ $_SERVER['argv'] = ['wmi_e2e'];
 require_once $GLOBALS['wmi_e2e']['root'] . '/include/cli_check.php';
 require_once $GLOBALS['wmi_e2e']['root'] . '/plugins/wmi/includes/database.php';
 require_once $GLOBALS['wmi_e2e']['root'] . '/plugins/wmi/includes/functions.php';
+require_once $GLOBALS['wmi_e2e']['root'] . '/plugins/wmi/includes/linux_wmi.php';
+require_once $GLOBALS['wmi_e2e']['root'] . '/plugins/wmi/tests/support/fake_winrm.php';
+
+const WMI_E2E_SETTINGS = ['wmi_winrm_ssl', 'wmi_winrm_port', 'wmi_winrm_auth', 'wmi_winrm_cafile', 'log_verbosity', 'wmi_processes', 'path_php_binary'];
 
 /**
  * Remember what the run must restore, register that restoration for the end
@@ -64,7 +68,7 @@ function wmi_e2e_boot(): void {
 
 	plugin_wmi_setup_tables();
 
-	foreach (['path_wmi', 'log_verbosity', 'wmi_processes', 'path_php_binary'] as $name) {
+	foreach (WMI_E2E_SETTINGS as $name) {
 		$GLOBALS['wmi_e2e']['saved'][$name] = db_fetch_cell_prepared('SELECT value FROM settings WHERE name = ?', [$name]) ?: false;
 	}
 
@@ -80,7 +84,7 @@ function wmi_e2e_boot(): void {
 
 	set_config_option('log_verbosity', (string) POLLER_VERBOSITY_HIGH);
 
-	wmi_e2e_write_wmic();
+	wmi_e2e_start_winrm();
 }
 
 /**
@@ -110,7 +114,11 @@ function wmi_e2e_finish(): void {
 
 	wmi_e2e_purge();
 
-	foreach (['path_wmi', 'log_verbosity', 'wmi_processes', 'path_php_binary'] as $name) {
+	if (isset($state['winrm'])) {
+		wmi_fake_winrm_stop($state['winrm'], false);
+	}
+
+	foreach (WMI_E2E_SETTINGS as $name) {
 		if ($state['saved'][$name] !== false) {
 			db_execute_prepared('REPLACE INTO settings (name, value) VALUES (?, ?)', [$name, $state['saved'][$name]]);
 		} else {
@@ -120,18 +128,6 @@ function wmi_e2e_finish(): void {
 
 	if ($state['saved']['plugin_row_added']) {
 		db_execute_prepared('DELETE FROM plugin_config WHERE directory = ?', ['wmi']);
-	}
-
-	foreach (['wmic', 'out', 'status', 'argv', 'calls', 'rules', 'auth_content', 'auth_path', 'auth_mode'] as $name) {
-		$path = $state['work'] . '/' . $name;
-
-		if (is_file($path)) {
-			unlink($path);
-		}
-	}
-
-	foreach (glob($state['work'] . '/out.*') ?: [] as $path) {
-		unlink($path);
 	}
 
 	$log = $state['log'];
@@ -166,141 +162,98 @@ function wmi_e2e_log_since_boot(): string {
 }
 
 /**
- * Write the fake wmic executable. It prints the canned output chosen by the
- * first matching rule in the rules file (tab separated: substring of the
- * argument list, exit status, output file name) or the default output, and
- * records its arguments and every call.
+ * Start the stand-in WinRM listener on three loopback addresses, one per test
+ * device, accepting the collector account, and point the plugin at it:
+ * HTTPS, its port, Negotiate (NTLMv2) and its certificate as the CA file.
  */
-function wmi_e2e_write_wmic(): void {
-	$work = $GLOBALS['wmi_e2e']['work'];
-	$path = $work . '/wmic';
+function wmi_e2e_start_winrm(): void {
+	$server = wmi_fake_winrm_start('ntlm', 'dom\\user', 'pw', ['127.0.0.1', '127.0.0.2', '127.0.0.3'], $GLOBALS['wmi_e2e']['work'] . '/winrm');
 
-	file_put_contents($path, <<<'SH'
-#!/bin/sh
-W="$(dirname "$0")"
-ALL="$*"
-printf '%s\n' "$@" > "$W/argv"
-printf '%s\n' "$ALL" >> "$W/calls"
-for a in "$@"; do
-  case "$a" in
-    --authentication-file=*)
-      AUTH="${a#--authentication-file=}"
-      cp "$AUTH" "$W/auth_content"
-      printf '%s' "$AUTH" > "$W/auth_path"
-      stat -c '%a' "$AUTH" > "$W/auth_mode" 2>/dev/null || stat -f '%Lp' "$AUTH" > "$W/auth_mode"
-      ;;
-  esac
-done
-echo "wmic: note on stderr" >&2
-OUT="$W/out"
-ST="$(cat "$W/status")"
-TAB="$(printf '\t')"
-if [ -f "$W/rules" ]; then
-  while IFS="$TAB" read -r PAT RST RFILE; do
-    case "$ALL" in
-      *"$PAT"*) OUT="$W/$RFILE"; ST="$RST"; break ;;
-    esac
-  done < "$W/rules"
-fi
-cat "$OUT"
-exit "$ST"
-SH
-	);
-	chmod($path, 0700);
+	$GLOBALS['wmi_e2e']['winrm'] = $server;
 
-	wmi_e2e_wmic_default([], 0);
-	set_config_option('path_wmi', $path);
+	set_config_option('wmi_winrm_ssl', 'on');
+	set_config_option('wmi_winrm_port', (string) $server['port']);
+	set_config_option('wmi_winrm_auth', 'Negotiate');
+	set_config_option('wmi_winrm_cafile', $server['ca']);
+
+	wmi_e2e_answer([]);
+}
+
+function wmi_e2e_winrm_port(): int {
+	return $GLOBALS['wmi_e2e']['winrm']['port'];
 }
 
 /**
- * Canned wmic output used when no rule matches.
+ * Accounts the listener accepts, user => password.
  *
- * @param array<int, string> $lines
+ * @param array<string, string> $users
  */
-function wmi_e2e_wmic_default(array $lines, int $status): void {
-	$work = $GLOBALS['wmi_e2e']['work'];
-
-	file_put_contents($work . '/out', $lines === [] ? '' : implode("\n", $lines) . "\n");
-	file_put_contents($work . '/status', (string) $status);
-
-	foreach (['rules', 'calls'] as $name) {
-		if (is_file($work . '/' . $name)) {
-			unlink($work . '/' . $name);
-		}
-	}
+function wmi_e2e_winrm_users(array $users): void {
+	wmi_fake_winrm_users($GLOBALS['wmi_e2e']['winrm']['dir'], $users);
 }
 
 /**
- * Canned output for calls whose argument list contains a substring (a host
- * name or a part of the query).
+ * The answer for every query no rule matches, with the rules tried first. A
+ * rule's 'match' is a substring of "<address>:<port> <WQL>". Setting answers
+ * also forgets the calls recorded so far.
  *
- * @param array<int, array{0: string, 1: int, 2: array<int, string>}> $rules pattern, status, stdout lines
+ * @param array<string, mixed>             $default See wmi_fake_winrm_answers().
+ * @param array<int, array<string, mixed>> $rules
  */
-function wmi_e2e_wmic_rules(array $rules): void {
-	$work = $GLOBALS['wmi_e2e']['work'];
-	$text = '';
-
-	foreach ($rules as $n => [$pattern, $status, $lines]) {
-		file_put_contents($work . '/out.' . $n, $lines === [] ? '' : implode("\n", $lines) . "\n");
-
-		$text .= $pattern . "\t" . $status . "\tout." . $n . "\n";
-	}
-
-	file_put_contents($work . '/rules', $text);
+function wmi_e2e_answer(array $default, array $rules = []): void {
+	wmi_fake_winrm_answers($GLOBALS['wmi_e2e']['winrm']['dir'], $rules, $default + ['class' => 'Win32_Service', 'header' => [], 'rows' => []]);
 }
 
 /**
- * Result lines in the shape wmic prints: class, header, then one row each.
+ * An answer holding the given instances.
  *
  * @param array<int, string>             $header
  * @param array<int, array<int, string>> $rows
  *
- * @return array<int, string>
+ * @return array<string, mixed>
  */
 function wmi_e2e_result(string $class, array $header, array $rows): array {
-	$lines = [$class, implode(WMI_E2E_SEP, $header)];
-
-	foreach ($rows as $row) {
-		$lines[] = implode(WMI_E2E_SEP, $row);
-	}
-
-	return $lines;
+	return ['class' => $class, 'header' => $header, 'rows' => $rows];
 }
 
 /**
- * Arguments of the last wmic call.
+ * Every request the listener recorded since the answers were set.
  *
- * @return array<int, string>
+ * @return array<int, array<string, mixed>>
  */
-function wmi_e2e_last_argv(): array {
-	$path = $GLOBALS['wmi_e2e']['work'] . '/argv';
-
-	return is_file($path) ? array_values(array_filter(explode("\n", (string) file_get_contents($path)), 'strlen')) : [];
+function wmi_e2e_winrm_calls(): array {
+	return wmi_fake_winrm_calls($GLOBALS['wmi_e2e']['winrm']['dir']);
 }
 
 /**
- * Every wmic call so far, one argument string per call.
+ * WS-Management operations recorded since the answers were set.
  *
- * @return array<int, string>
+ * @return array<int, array<string, mixed>>
  */
-function wmi_e2e_calls(): array {
-	$path = $GLOBALS['wmi_e2e']['work'] . '/calls';
-
-	return is_file($path) ? array_values(array_filter(explode("\n", (string) file_get_contents($path)), 'strlen')) : [];
+function wmi_e2e_soap_calls(): array {
+	return array_values(array_filter(wmi_e2e_winrm_calls(), fn ($c) => $c['event'] === 'soap'));
 }
 
 /**
- * What the last wmic call recorded about its credentials file: the content,
- * its mode, and whether it still exists.
+ * The last WS-Management operation, or [] when none reached the listener.
  *
- * @return array{content: string, mode: string, path: string, exists: bool}
+ * @return array<string, mixed>
  */
-function wmi_e2e_last_auth(): array {
-	$work = $GLOBALS['wmi_e2e']['work'];
-	$read = fn (string $name): string => is_file($work . '/' . $name) ? (string) file_get_contents($work . '/' . $name) : '';
-	$path = $read('auth_path');
+function wmi_e2e_last_soap(): array {
+	$calls = wmi_e2e_soap_calls();
 
-	return ['content' => $read('auth_content'), 'mode' => trim($read('auth_mode')), 'path' => $path, 'exists' => $path !== '' && file_exists($path)];
+	return $calls === [] ? [] : end($calls);
+}
+
+/**
+ * The last NTLM authentication the listener checked, or [].
+ *
+ * @return array<string, mixed>
+ */
+function wmi_e2e_last_ntlm(): array {
+	$calls = array_values(array_filter(wmi_e2e_winrm_calls(), fn ($c) => $c['event'] === 'ntlm'));
+
+	return $calls === [] ? [] : end($calls);
 }
 
 function wmi_e2e_add_account(int $id, string $name, string $username, string $password): void {

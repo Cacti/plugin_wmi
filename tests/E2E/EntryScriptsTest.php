@@ -24,7 +24,7 @@ describe('end-to-end entry scripts', function () {
 
 		expect($output)->toBe([]);
 		expect($status)->toBe(0);
-	})->with(['collector_flow.php', 'pages_flow.php', 'e2e_common.php', 'coverage_prepend.php']);
+	})->with(['collector_flow.php', 'pages_flow.php', 'e2e_common.php', 'coverage_prepend.php', '../support/fake_winrm_server.php']);
 
 	it('do nothing when the work directory is missing', function (string $script) {
 		$output = [];
@@ -69,7 +69,7 @@ describe('end-to-end entry scripts', function () {
 
 		expect($output)->toBe(['done']);
 		expect($dumps)->toHaveCount(1);
-		expect(array_keys($data))->toBe(['includes/linux_wmi.php']);
+		expect(array_keys($data))->toBe(['includes/linux_wmi.php', 'includes/winrm.php']);
 
 		wmi_e2e_remove($work);
 	});

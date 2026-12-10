@@ -10,7 +10,8 @@
 /*
  * Drives the WMI Authentication, WMI Queries and WMI Query Tool pages and the
  * Device Template hook through real HTTP requests to PHP's built-in server,
- * against a real Cacti installation and database, with a fake wmic. Run by
+ * against a real Cacti installation and database, with a stand-in WinRM
+ * HTTPS listener. Run by
  * PagesFlowTest.php in its own process; prints one JSON document of
  * observations on the last line.
  *
@@ -225,7 +226,8 @@ $out['query_delete'] = ['confirm_lists' => strpos($conf['body'], 'e2eq-page-6') 
 $secret = 'T00l-secret-' . bin2hex(random_bytes(4));
 $result = wmi_e2e_result('Win32_Service', ['Name', 'State'], [['Spooler', 'Running'], ['<b>Evil</b>', '<script>x</script>']]);
 
-wmi_e2e_wmic_default($result, 0);
+wmi_e2e_winrm_users(['dom\\user' => 'pw', 'DOM\\tool' => $secret]);
+wmi_e2e_answer($result);
 
 $tool = function (array $fields, bool $csrf = true) use ($admin, $pages): array {
 	$page = $admin->page($pages['tools']);
@@ -233,7 +235,7 @@ $tool = function (array $fields, bool $csrf = true) use ($admin, $pages): array 
 	return $admin->post($pages['tools'], $fields, $csrf ? $page['token'] : '', ['action' => 'query', 'header' => 'false']);
 };
 
-$tool_fields = ['host' => 'Win-Host.invalid', 'username' => 'DOM\\tool', 'password' => $secret, 'namespace' => '', 'command' => 'SELECT Name,State FROM Win32_Service'];
+$tool_fields = ['host' => '127.0.0.1', 'username' => 'DOM\\tool', 'password' => $secret, 'namespace' => '', 'command' => 'SELECT Name,State FROM Win32_Service'];
 
 $first  = $tool($tool_fields);
 $second = $tool($tool_fields);
@@ -258,8 +260,8 @@ $out['tool_run'] = [
 	'secret_in_session' => $in_session,
 	'username_in_page' => strpos($page['body'], 'DOM') !== false,
 	'password_field_empty' => preg_match("/id='password' value=''/", $page['body']) === 1,
-	'argv'            => wmi_e2e_last_argv(),
-	'auth'            => wmi_e2e_last_auth(),
+	'soap'            => wmi_e2e_last_soap(),
+	'ntlm'            => wmi_e2e_last_ntlm(),
 ];
 
 $bad = [];
@@ -272,40 +274,41 @@ foreach (['no_password' => ['password' => ''], 'no_host' => ['host' => ''], 'no_
 
 $out['tool_missing_fields'] = $bad;
 
-wmi_e2e_wmic_default(['ERROR: NTSTATUS: access <denied>'], 1);
+wmi_e2e_answer(['fault' => 'access <denied>']);
 $r = $tool($tool_fields);
 
 $out['tool_failure'] = ['has_error' => strpos($r['body'], 'ERROR:') !== false, 'escaped' => strpos($r['body'], '<denied>') === false && strpos($r['body'], '&lt;denied&gt;') !== false];
 
-wmi_e2e_wmic_default($result, 0);
+wmi_e2e_answer($result);
 
 $namespaces = [];
 
 foreach (['empty' => '', 'single' => 'root\\CIMV2', 'double' => 'root\\\\CIMV2'] as $label => $namespace) {
 	$tool(['namespace' => $namespace] + $tool_fields);
 
-	$namespaces[$label] = array_values(array_filter(wmi_e2e_last_argv(), fn ($a) => strpos($a, '--namespace=') === 0));
+	$namespaces[$label] = wmi_e2e_last_soap()['resource'] ?? '';
 }
 
 $out['tool_namespaces'] = $namespaces;
 
-// Hosts the tool refuses run nothing; valid forms reach wmic after the // prefix.
+// Hosts the tool refuses run nothing; valid forms are sent to that host.
 $refused = [];
 $reached = [];
 
 foreach (['bad host', '-oProxy=x', 'a..b', 'fe80::1%eth0', '999.1.1.1', 'host;id'] as $bad) {
-	$calls = count(wmi_e2e_calls());
+	$calls = count(wmi_e2e_winrm_calls());
 	$r     = $tool(['host' => $bad] + $tool_fields);
 
-	$refused[$bad] = ['message' => strpos($r['body'], 'The host must be an IPv4 or IPv6 address or a host name') !== false, 'calls' => count(wmi_e2e_calls()) - $calls];
+	$refused[$bad] = ['message' => strpos($r['body'], 'The host must be an IPv4 or IPv6 address or a host name') !== false, 'calls' => count(wmi_e2e_winrm_calls()) - $calls];
 }
 
-foreach (['win-server', '[2001:db8::1]', '10.0.0.5', 'srv.corp.local', '2001:0db8:0:0:0:0:0:1'] as $good) {
-	$tool(['host' => $good] + $tool_fields);
+foreach (['127.0.0.1', '127.0.0.2', 'LocalHost', '[::1]'] as $good) {
+	wmi_e2e_answer($result);
 
-	$target = array_values(array_filter(wmi_e2e_last_argv(), fn ($a) => strpos($a, '//') === 0));
+	$r    = $tool(['host' => $good] + $tool_fields);
+	$soap = wmi_e2e_last_soap();
 
-	$reached[$good] = $target[0] ?? '';
+	$reached[$good] = $soap !== [] ? preg_replace('/:\d+$/', '', $soap['local']) : (strpos($r['body'], 'Unable to connect to WinRM over HTTPS') !== false ? 'connect error' : strip_tags($r['body']));
 }
 
 $out['tool_hosts'] = ['refused' => $refused, 'reached' => $reached];
@@ -316,15 +319,22 @@ $out['tool_no_csrf'] = ['code' => $r['code'], 'ran' => strpos($r['body'], 'Spool
 $r = $nowmi->post($pages['tools'], $tool_fields, $nowmi->page($pages['tools'])['token'], ['action' => 'query', 'header' => 'false']);
 $out['tool_no_realm'] = ['ran' => strpos($r['body'], 'Spooler') !== false];
 
-$calls_before = count(wmi_e2e_calls());
+$calls_before = count(wmi_e2e_winrm_calls());
 $r           = $admin->request($pages['tools'], ['action' => 'query', 'header' => 'false'] + $tool_fields);
 $page_get    = $admin->request($pages['tools'], ['action' => 'query']);
 $out['tool_get'] = [
 	'code'          => $r['code'],
 	'ran'           => strpos($r['body'], 'Spooler') !== false || strpos($page_get['body'], 'Spooler') !== false,
-	'wmic_calls'    => count(wmi_e2e_calls()) - $calls_before,
+	'winrm_calls'   => count(wmi_e2e_winrm_calls()) - $calls_before,
 	'shows_form'    => strpos($page_get['body'], "id='command'") !== false,
 	'secret_echoed' => strpos($r['body'], $secret) !== false || strpos($page_get['body'], $secret) !== false,
+];
+
+$help = $admin->request($pages['tools'], ['action' => 'assistance']);
+
+$out['tool_help'] = [
+	'winrm' => strpos($help['body'], 'WinRM (WS-Management) using HTTPS only') !== false,
+	'dcom'  => strpos($help['body'], 'Distributed COM') !== false,
 ];
 
 // The Device Template hook: the confirmation form posts back to the edit page.

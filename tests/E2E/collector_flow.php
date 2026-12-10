@@ -9,8 +9,8 @@
 
 /*
  * Drives the cache refresh and the poller_wmi.php master and child against a
- * real Cacti installation and its database, with a fake wmic executable
- * standing in for the Windows hosts. Run by CollectorFlowTest.php in its own
+ * real Cacti installation and its database, with a stand-in WinRM HTTPS
+ * listener (tests/support/fake_winrm_server.php) for the Windows hosts. Run by CollectorFlowTest.php in its own
  * process; prints one JSON document of observations on the last line.
  *
  * tests/ ships inside the plugin directory, so this file must do nothing when
@@ -43,7 +43,7 @@ const ACCOUNT   = 900001;
 $svc_header = ['Name', 'State'];
 
 wmi_e2e_add_account(ACCOUNT, 'e2e', 'dom\\user', 'pw');
-wmi_e2e_add_host(HOST_A, TEMPLATE, ACCOUNT, 'winsrv1.invalid');
+wmi_e2e_add_host(HOST_A, TEMPLATE, ACCOUNT, '127.0.0.1');
 wmi_e2e_add_query(QUERY_SVC, 'e2e-svc', 'root\\\\CIMV2', 'SELECT Name,State FROM Win32_Service', 'Name');
 
 /**
@@ -59,14 +59,15 @@ function refresh(int $host = HOST_A, int $query = QUERY_SVC): array {
 		'indexes'  => wmi_e2e_cached($host, $query),
 		'rows'     => wmi_e2e_cache_count($host, $query),
 		'present0' => (int) db_fetch_cell_prepared('SELECT COUNT(*) FROM host_wmi_cache WHERE host_id = ? AND wmi_query_id = ? AND present = 0', [$host, $query]),
-		'argv'     => wmi_e2e_last_argv(),
+		'soap'     => wmi_e2e_last_soap(),
 	];
 }
 
 // First refresh caches every row.
-wmi_e2e_wmic_default(wmi_e2e_result('Win32_Service', $svc_header, [['A', 'Running'], ['B', 'Running'], ['C', 'Stopped']]), 0);
+wmi_e2e_answer(wmi_e2e_result('Win32_Service', $svc_header, [['A', 'Running'], ['B', 'Running'], ['C', 'Stopped']]) + ['page' => 2]);
 $out['first'] = refresh();
-$out['first_auth'] = wmi_e2e_last_auth();
+$out['first_ntlm'] = wmi_e2e_last_ntlm();
+$out['first_operations'] = array_column(wmi_e2e_soap_calls(), 'action');
 
 // The script-server scripts, run from the command line, against the same data.
 $script = function (string $file, array $arguments) use ($root): string {
@@ -79,30 +80,31 @@ $script = function (string $file, array $arguments) use ($root): string {
 
 foreach (['dir' => 'script/wmi-script.php', 'root' => 'wmi_script.php'] as $label => $file) {
 	$out['script_' . $label] = [
-		'index' => $script($file, ['winsrv1.invalid', (string) HOST_A, 'e2e-svc', 'query', 'index']),
-		'pair'  => $script($file, ['winsrv1.invalid', (string) HOST_A, 'e2e-svc', 'query', 'State', 'C']),
-		'list'  => $script($file, ['winsrv1.invalid', (string) HOST_A, 'e2e-svc', 'index']),
-		'none'  => $script($file, ['winsrv1.invalid', (string) HOST_A, 'no-such-query', 'query', 'index']),
+		'index' => $script($file, ['127.0.0.1', (string) HOST_A, 'e2e-svc', 'query', 'index']),
+		'pair'  => $script($file, ['127.0.0.1', (string) HOST_A, 'e2e-svc', 'query', 'State', 'C']),
+		'list'  => $script($file, ['127.0.0.1', (string) HOST_A, 'e2e-svc', 'index']),
+		'none'  => $script($file, ['127.0.0.1', (string) HOST_A, 'no-such-query', 'query', 'index']),
 	];
 }
 
 // The device drops an instance, which is purged.
-wmi_e2e_wmic_default(wmi_e2e_result('Win32_Service', $svc_header, [['A', 'Running'], ['B', 'Stopped']]), 0);
+wmi_e2e_answer(wmi_e2e_result('Win32_Service', $svc_header, [['A', 'Running'], ['B', 'Stopped']]));
 $out['dropped'] = refresh();
 $out['state_b'] = db_fetch_cell_prepared("SELECT field_value FROM host_wmi_cache WHERE host_id = ? AND wmi_query_id = ? AND field_name = 'State' AND wmi_index = 'B'", [HOST_A, QUERY_SVC]);
 
-// Failures keep the cached rows: partial output then non-zero exit, empty
-// output, non-zero exit with no output, and a header without rows.
-wmi_e2e_wmic_default(['Win32_Service', 'Name' . WMI_E2E_SEP . 'State', 'A' . WMI_E2E_SEP . 'Running'], 1);
+// Failures keep the cached rows: a WMI fault, an empty 200 reply that is not
+// SOAP, and an HTTP error without a body. A successful empty enumeration is
+// authoritative and clears the cache.
+wmi_e2e_answer(['fault' => 'Access denied']);
 $out['midway'] = refresh();
 
-wmi_e2e_wmic_default([], 0);
+wmi_e2e_answer(['raw' => '', 'status' => 200]);
 $out['empty_output'] = refresh();
 
-wmi_e2e_wmic_default([], 3);
+wmi_e2e_answer(['raw' => '', 'status' => 500]);
 $out['silent_failure'] = refresh();
 
-wmi_e2e_wmic_default(['Win32_Service', 'Name' . WMI_E2E_SEP . 'State'], 0);
+wmi_e2e_answer(wmi_e2e_result('Win32_Service', $svc_header, []));
 $out['header_only'] = refresh();
 
 // Primary key shapes: duplicate values of a single key, None with one and
@@ -120,32 +122,32 @@ $key_cases = [
 foreach ($key_cases as $label => [$key, $rows]) {
 	db_execute_prepared('UPDATE wmi_wql_queries SET primary_key = ? WHERE id = ?', [$key, QUERY_SVC]);
 	db_execute_prepared('DELETE FROM host_wmi_cache WHERE host_id = ?', [HOST_A]);
-	wmi_e2e_wmic_default(wmi_e2e_result('Win32_Service', $svc_header, $rows), 0);
+	wmi_e2e_answer(wmi_e2e_result('Win32_Service', $svc_header, $rows));
 
 	$out['key_' . $label] = refresh();
 }
 
 db_execute_prepared('UPDATE wmi_wql_queries SET primary_key = ? WHERE id = ?', ['Name', QUERY_SVC]);
 db_execute_prepared('DELETE FROM host_wmi_cache WHERE host_id = ?', [HOST_A]);
-wmi_e2e_wmic_default(wmi_e2e_result('Win32_Service', $svc_header, [['A', 'Running'], ['A', 'Stopped']]), 0);
+wmi_e2e_answer(wmi_e2e_result('Win32_Service', $svc_header, [['A', 'Running'], ['A', 'Stopped']]));
 refresh();
 $out['key_duplicate_state'] = db_fetch_cell_prepared("SELECT field_value FROM host_wmi_cache WHERE host_id = ? AND wmi_query_id = ? AND field_name = 'State'", [HOST_A, QUERY_SVC]);
 
-// Namespace forms as they reach wmic.
+// Namespace forms as they reach WinRM, in the resource URI.
 $out['namespaces'] = [];
 
 foreach (['double' => 'root\\\\CIMV2', 'single' => 'root\\CIMV2', 'empty' => '', 'cluster' => 'root\\\\MSCluster'] as $label => $namespace) {
 	db_execute_prepared('UPDATE wmi_wql_queries SET namespace = ? WHERE id = ?', [$namespace, QUERY_SVC]);
-	wmi_e2e_wmic_default(wmi_e2e_result('Win32_Service', $svc_header, [['A', 'Running']]), 0);
+	wmi_e2e_answer(wmi_e2e_result('Win32_Service', $svc_header, [['A', 'Running']]));
 	refresh();
 
-	$out['namespaces'][$label] = array_values(array_filter(wmi_e2e_last_argv(), fn ($a) => strpos($a, '--namespace=') === 0));
+	$out['namespaces'][$label] = wmi_e2e_last_soap()['resource'] ?? '';
 }
 
 db_execute_prepared('UPDATE wmi_wql_queries SET namespace = ? WHERE id = ?', ['root\\\\CIMV2', QUERY_SVC]);
 
 // Account, query and host problems leave the cache alone or clear it.
-wmi_e2e_wmic_default(wmi_e2e_result('Win32_Service', $svc_header, [['A', 'Running'], ['B', 'Running']]), 0);
+wmi_e2e_answer(wmi_e2e_result('Win32_Service', $svc_header, [['A', 'Running'], ['B', 'Running']]));
 db_execute_prepared('DELETE FROM host_wmi_cache WHERE host_id = ?', [HOST_A]);
 refresh();
 
@@ -169,7 +171,7 @@ wmi_e2e_add_query(QUERY_PRC, 'e2e-prc', 'root\\\\CIMV2', 'SELECT ProcessId,Name 
 wmi_e2e_link_template(TEMPLATE, QUERY_SVC);
 wmi_e2e_link_template(TEMPLATE, QUERY_PRC);
 
-$hosts = [HOST_A => 'winsrv1.invalid', HOST_B => 'winsrv2.invalid', HOST_C => 'winsrv3.invalid'];
+$hosts = [HOST_A => '127.0.0.1', HOST_B => '127.0.0.2', HOST_C => '127.0.0.3'];
 
 foreach ($hosts as $id => $name) {
 	wmi_e2e_add_host($id, TEMPLATE, ACCOUNT, $name);
@@ -178,16 +180,11 @@ foreach ($hosts as $id => $name) {
 $services  = wmi_e2e_result('Win32_Service', $svc_header, [['A', 'Running'], ['B', 'Running']]);
 $processes = wmi_e2e_result('Win32_Process', ['ProcessId', 'Name'], [['10', 'sys'], ['11', 'app'], ['12', 'db']]);
 
-$set_wmic = function () use ($services, $processes): void {
-	wmi_e2e_wmic_default([], 0);
-	wmi_e2e_wmic_rules([
-		['winsrv3.invalid SELECT Name,State', 1, ['ERROR: access denied']],
-		['Win32_Service', 0, $services],
-		['Win32_Process', 0, $processes],
-	]);
-};
-
-$set_wmic();
+wmi_e2e_answer([], [
+	['match' => '127.0.0.3:' . wmi_e2e_winrm_port() . ' SELECT Name,State', 'fault' => 'Access denied'],
+	['match' => 'Win32_Service'] + $services,
+	['match' => 'Win32_Process'] + $processes,
+]);
 
 $php    = escapeshellarg(PHP_BINARY);
 $script = escapeshellarg($root . '/plugins/wmi/poller_wmi.php');

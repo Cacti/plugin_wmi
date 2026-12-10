@@ -123,23 +123,3 @@ it('rejects input that looks like an injection attempt', function (string $host)
 	'quote'         => "host'",
 	'percent'       => '%USERNAME%',
 ]);
-
-it('keeps a host that starts with a hyphen behind the // prefix in the wmic command', function () {
-	$w           = new Linux_WMI('', new Wmic_Shell_Transport());
-	$w->username = 'u';
-	$w->password = 'p';
-	$w->command  = 'SELECT 1';
-	$w->hostname = '-oProxy';
-
-	expect($w->getcommand())->toContain(" //'-oProxy' ");
-});
-
-it('passes an IPv6 address to wmic as one escaped argument after //', function () {
-	$w           = new Linux_WMI('', new Wmic_Shell_Transport());
-	$w->username = 'u';
-	$w->password = 'p';
-	$w->command  = 'SELECT 1';
-	$w->hostname = '2001:db8::1';
-
-	expect($w->getcommand())->toContain(" //'2001:db8::1' ");
-});

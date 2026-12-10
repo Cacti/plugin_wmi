@@ -9,8 +9,8 @@
 
 /*
  * The script-server resource must point at a script that exists, the scripts
- * must load the Cacti files they need from where those files are, and the
- * wmic client path is a registered setting.
+ * must load the Cacti files they need from where those files are, and they
+ * collect over WinRM HTTPS on a Linux server.
  */
 
 if (!function_exists('cacti_escapeshellarg')) {
@@ -21,6 +21,7 @@ if (!function_exists('cacti_escapeshellarg')) {
 
 require_once __DIR__ . '/../../includes/functions.php';
 require_once __DIR__ . '/../../setup.php';
+require_once __DIR__ . '/../support/fake_winrm.php';
 
 const WMI_SS_PLUGIN = __DIR__ . '/../..';
 
@@ -56,18 +57,6 @@ it('loads Cacti files the scripts need from where they are', function (string $s
 	expect($source)->not->toContain('/plugins/wmi/wmic');
 })->with(['wmi_script.php', 'script/wmi-script.php']);
 
-it('registers the wmic path as a setting with a default', function () {
-	global $settings, $tabs;
-
-	$settings = array();
-	$tabs     = array();
-
-	wmi_config_settings();
-
-	expect($settings['path']['path_wmi']['default'])->toBe('/usr/bin/wmic');
-	expect($settings['path']['path_wmi']['method'])->toBe('filepath');
-});
-
 it('registers explicit CIM and WinRM transport settings', function () {
 	global $settings, $tabs;
 
@@ -79,9 +68,11 @@ it('registers explicit CIM and WinRM transport settings', function () {
 	expect($settings['misc']['wmi_winrm_ssl']['method'])->toBe('checkbox');
 	expect($settings['misc']['wmi_winrm_port']['max_length'])->toBe('5');
 	expect(array_keys($settings['misc']['wmi_winrm_auth']['array']))->toBe(['Negotiate', 'Kerberos', 'Basic']);
+	expect($settings['misc']['wmi_winrm_ssl']['default'])->toBe('on');
+	expect($settings['misc']['wmi_winrm_cafile']['method'])->toBe('filepath');
 });
 
-it('keeps the settings that are already on the path tab', function () {
+it('no longer adds a wmic client path to the path tab', function () {
 	global $settings, $tabs;
 
 	$settings = array('path' => array('path_rrdtool' => array('default' => '/usr/bin/rrdtool')));
@@ -89,11 +80,11 @@ it('keeps the settings that are already on the path tab', function () {
 
 	wmi_config_settings();
 
-	expect(array_keys($settings['path']))->toBe(array('path_rrdtool', 'path_wmi'));
+	expect(array_keys($settings['path']))->toBe(array('path_rrdtool'));
 });
 
 /**
- * Run the script-server function against a stand-in wmic.
+ * Run the script-server function against the fake WinRM listener.
  *
  * @param array<string, string> $config
  */
@@ -113,7 +104,7 @@ function wmi_ss_run(array $config, string $command, string $arg1, string $arg2):
 	ob_start();
 
 	try {
-		$returned = wmi_script('winsrv', 5, 'svc', $command, $arg1, $arg2);
+		$returned = wmi_script('127.0.0.1', 5, 'svc', $command, $arg1, $arg2);
 	} finally {
 		$output = ob_get_clean();
 	}
@@ -124,32 +115,34 @@ function wmi_ss_run(array $config, string $command, string $arg1, string $arg2):
 	return $output . (is_string($returned) ? $returned : '');
 }
 
-function wmi_ss_wmic(): string {
-	$dir = sys_get_temp_dir() . '/wmi-ss-' . bin2hex(random_bytes(6));
+it('runs the script-server query over WinRM HTTPS with the configured settings', function () {
+	$server = wmi_fake_winrm_start('basic', 'svc', 'pw');
 
-	mkdir($dir, 0700);
-	file_put_contents($dir . '/wmic', "#!/bin/sh\nprintf '%s\\n' 'CLASS: Win32_Service' 'Name|+|State' 'Spooler|+|Running' 'Dhcp|+|Stopped'\n");
-	chmod($dir . '/wmic', 0700);
+	try {
+		wmi_fake_winrm_answers($server['dir'], [], ['class' => 'Win32_Service', 'header' => ['Name', 'State'], 'rows' => [['Spooler', 'Running'], ['Dhcp', 'Stopped']]]);
 
-	return $dir . '/wmic';
-}
+		$config = array(
+			'wmi_winrm_ssl'    => 'on',
+			'wmi_winrm_port'   => (string) $server['port'],
+			'wmi_winrm_auth'   => 'Basic',
+			'wmi_winrm_cafile' => $server['ca'],
+		);
 
-it('runs the script-server query through the wmic set in the setting', function () {
-	$wmic = wmi_ss_wmic();
+		expect(wmi_ss_run($config, 'get', 'State', 'Spooler'))->toContain('Running');
+		expect(wmi_ss_run($config, 'query', 'index', ''))->toContain('Spooler!Spooler');
+		expect(wmi_ss_run($config, 'query', 'State', 'Dhcp'))->toContain("State!Stopped");
+		expect(wmi_ss_run($config, 'index', '', ''))->toContain('Spooler');
 
-	expect(wmi_ss_run(array('path_wmi' => $wmic), 'get', 'State', 'Spooler'))->toContain('Running');
-	expect(wmi_ss_run(array('path_wmi' => $wmic), 'query', 'index', ''))->toContain('Spooler!Spooler');
-	expect(wmi_ss_run(array('path_wmi' => $wmic), 'query', 'State', 'Dhcp'))->toContain("State!Stopped");
-	expect(wmi_ss_run(array('path_wmi' => $wmic), 'index', '', ''))->toContain('Spooler');
+		$soap = array_values(array_filter(wmi_fake_winrm_calls($server['dir']), fn ($c) => $c['event'] === 'soap'));
 
-	unlink($wmic);
-	rmdir(dirname($wmic));
+		expect($soap)->toHaveCount(4);
+		expect($soap[0]['resource'])->toBe('http://schemas.microsoft.com/wbem/wsman/1/wmi/root/cimv2/*');
+		expect($soap[0]['filter'])->toBe('SELECT Name,State FROM Win32_Service');
+	} finally {
+		wmi_fake_winrm_stop($server);
+	}
 });
 
-it('falls back to /usr/bin/wmic when the setting is empty', function () {
-	if (is_file('/usr/bin/wmic')) {
-		$this->markTestSkipped('A real wmic is installed.');
-	}
-
-	expect(wmi_ss_run(array(), 'get', 'State', 'Spooler'))->toBe('');
+it('collects nothing when WinRM over HTTPS is turned off on a Linux server', function () {
+	expect(wmi_ss_run(array('wmi_winrm_ssl' => ''), 'get', 'State', 'Spooler'))->toBe('');
 });
