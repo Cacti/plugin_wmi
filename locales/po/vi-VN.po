@@ -4,7 +4,19 @@
 # FIRST AUTHOR <EMAIL@ADDRESS>, YEAR.
 #
 msgid ""
-msgstr "Project-Id-Version: \nReport-Msgid-Bugs-To: developers@cacti.net\nPOT-Creation-Date: 2026-10-07 16:15-0400\nPO-Revision-Date: 2026-11-25 10:18+0000\nLast-Translator: Thomas Vincent <balder.infuser.6n@icloud.com>\nLanguage-Team: Vietnamese <https://translate.cacti.net/projects/cacti/wmi/vi/>\nLanguage: vi-VN\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\nPlural-Forms: nplurals=1; plural=0;\nX-Generator: Weblate 5.11.4\n"
+msgstr ""
+"Project-Id-Version: \n"
+"Report-Msgid-Bugs-To: developers@cacti.net\n"
+"POT-Creation-Date: 2026-10-07 16:15-0400\n"
+"PO-Revision-Date: 2026-11-25 10:18+0000\n"
+"Last-Translator: Thomas Vincent <balder.infuser.6n@icloud.com>\n"
+"Language-Team: Vietnamese <https://translate.cacti.net/projects/cacti/wmi/vi/>\n"
+"Language: vi-VN\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=1; plural=0;\n"
+"X-Generator: Weblate 5.11.4\n"
 
 #: includes/functions.php wmi_queries.php wmi_tools.php
 msgid "Queries"
@@ -120,6 +132,10 @@ msgid "Choose an account to use when Authenticating via WMI"
 msgstr "Chọn một tài khoản để sử dụng khi xác thực qua WMI"
 
 #: setup.php
+msgid "Only users with the WMI Management permission can change this account. Changing the Hostname removes it."
+msgstr ""
+
+#: setup.php
 msgid "1 Process"
 msgstr "1 quá trình"
 
@@ -161,7 +177,9 @@ msgid "Use WinRM over HTTPS"
 msgstr "Sử dụng WinRM qua HTTPS"
 
 #: setup.php
-msgid "Default for accounts that inherit server settings. Configure and trust the target certificate; certificate checks are not disabled."
+#, fuzzy
+#| msgid "Default for accounts that inherit server settings. Configure and trust the target certificate; certificate checks are not disabled."
+msgid "Default for accounts that inherit server settings. A Linux Cacti server only supports HTTPS. The target certificate must be trusted; certificate checks are not disabled."
 msgstr "Mặc định cho các tài khoản kế thừa cài đặt máy chủ. Cấu hình và tin cậy chứng chỉ đích; việc kiểm tra chứng chỉ không bị tắt."
 
 #: setup.php wmi_accounts.php
@@ -197,12 +215,14 @@ msgid "Misc"
 msgstr "Linh tinh"
 
 #: setup.php
-msgid "WMI Client (wmic) Path"
-msgstr "Đường dẫn WMI Client (wmic)"
+#, fuzzy
+#| msgid "WinRM Authentication"
+msgid "WinRM CA Certificate File"
+msgstr "Xác thực WinRM"
 
 #: setup.php
-msgid "The path to the wmic binary used to query Windows devices from a Linux Cacti server."
-msgstr "Đường dẫn tới tệp thực thi wmic dùng để truy vấn các thiết bị Windows từ máy chủ Cacti chạy Linux."
+msgid "Optional PEM file with the CA certificates that issued the WinRM HTTPS certificates of your Windows hosts. Leave blank to use the system trust store of the Cacti server."
+msgstr ""
 
 #: setup.php
 msgid "Associated WMI Queries"
@@ -290,7 +310,9 @@ msgid "WinRM Transport"
 msgstr "Giao thức truyền tải WinRM"
 
 #: wmi_accounts.php
-msgid "Choose whether this account inherits the server setting or uses HTTP or HTTPS."
+#, fuzzy
+#| msgid "Choose whether this account inherits the server setting or uses HTTP or HTTPS."
+msgid "Choose whether this account inherits the server setting or uses HTTP or HTTPS. A Linux Cacti server only supports HTTPS."
 msgstr "Chọn xem tài khoản này kế thừa cấu hình máy chủ hay sử dụng HTTP hoặc HTTPS."
 
 #: wmi_accounts.php
@@ -595,13 +617,13 @@ msgid "Microsoft Common WBEM Errors"
 msgstr "Lỗi WBEM phổ biến của Microsoft"
 
 #: wmi_tools.php
-msgid "Distributed COM Setup"
-msgstr "Thiết lập COM phân tán"
+msgid "WinRM Installation and Configuration"
+msgstr ""
 
 #: wmi_tools.php
 #, php-format
-msgid "For WMI to work the user account you are using must be granted Distributed COM permissions, and the Windows Firewall must be configured to allow Distributed COM communications.  You can find a real good document on this procedure at the following Link %s."
-msgstr "Để WMI hoạt động, tài khoản người dùng bạn đang sử dụng phải được cấp quyền Distributed COM và Tường lửa Windows phải được cấu hình để cho phép giao tiếp Distributed COM. Bạn có thể tìm thấy tài liệu hướng dẫn chi tiết về quy trình này tại liên kết %s."
+msgid "A Linux Cacti server queries Windows over WinRM (WS-Management) using HTTPS only. Each Windows host needs a WinRM HTTPS listener (port 5986 by default) with a certificate the Cacti server trusts, a firewall rule that allows it, and an account that may use WinRM and read the WMI namespace. See %s and the WinRM section of the plugin README."
+msgstr ""
 
 #: wmi_tools.php
 msgid "Host"
@@ -671,6 +693,19 @@ msgstr "Kết quả truy vấn WMI cho Thiết bị: %s, Lớp: %s, Cột: %s, H
 #: wmi_tools.php
 msgid "Showing columns and first one or two rows of data."
 msgstr "Đang hiển thị các cột và một hoặc hai hàng dữ liệu đầu tiên."
+
+#~ msgid "WMI Client (wmic) Path"
+#~ msgstr "Đường dẫn WMI Client (wmic)"
+
+#~ msgid "The path to the wmic binary used to query Windows devices from a Linux Cacti server."
+#~ msgstr "Đường dẫn tới tệp thực thi wmic dùng để truy vấn các thiết bị Windows từ máy chủ Cacti chạy Linux."
+
+#~ msgid "Distributed COM Setup"
+#~ msgstr "Thiết lập COM phân tán"
+
+#, php-format
+#~ msgid "For WMI to work the user account you are using must be granted Distributed COM permissions, and the Windows Firewall must be configured to allow Distributed COM communications.  You can find a real good document on this procedure at the following Link %s."
+#~ msgstr "Để WMI hoạt động, tài khoản người dùng bạn đang sử dụng phải được cấp quyền Distributed COM và Tường lửa Windows phải được cấu hình để cho phép giao tiếp Distributed COM. Bạn có thể tìm thấy tài liệu hướng dẫn chi tiết về quy trình này tại liên kết %s."
 
 #, fuzzy
 #~ msgid "The Namespace for this Query."
