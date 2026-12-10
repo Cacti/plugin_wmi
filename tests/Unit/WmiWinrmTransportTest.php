@@ -165,6 +165,7 @@ describe('Winrm_Http_Transport request checks', function () {
 		'default port' => [[], 'https://127.0.0.1:5986/wsman'],
 		'custom port'  => [['port' => 443, 'hostname' => 'win.example.com'], 'https://win.example.com:443/wsman'],
 		'ipv6'         => [['hostname' => '2001:db8::1'], 'https://[2001:db8::1]:5986/wsman'],
+		'bracketed'    => [['hostname' => '[2001:db8::1]'], 'https://[2001:db8::1]:5986/wsman'],
 	]);
 
 	it('maps every stored namespace form to the WMI resource URI', function (string $namespace, string $path) {
@@ -358,6 +359,24 @@ describe('Kerberos', function () {
 		expect($client->sent)->toBe([]);
 		expect(is_dir($dirs[0]))->toBeFalse();
 	});
+
+	it('refuses a Kerberos password kinit could not read safely, without running kinit', function (string $password) {
+		$called    = false;
+		$client    = new Wmi_Test_Winrm_Client();
+		$transport = new Winrm_Http_Transport(10, 1048576, '', fn () => $client, function () use (&$called): ?string {
+			$called = true;
+
+			return null;
+		});
+
+		expect($transport->query(wmi_winrm_request(['auth' => 'Kerberos', 'password' => $password])))->toBeFalse();
+		expect($transport->error())->toBe('ERROR: A Kerberos password must be one line of at most 1024 bytes');
+		expect($called)->toBeFalse();
+		expect($client->sent)->toBe([]);
+	})->with([
+		'too long'   => [str_repeat('p', 1025)],
+		'line break' => ["first\nsecond"],
+	]);
 
 	it('reports a credential cache directory it cannot create', function () {
 		$client    = new Wmi_Test_Winrm_Client();

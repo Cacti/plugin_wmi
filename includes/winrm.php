@@ -507,7 +507,8 @@ final class Winrm_Http_Transport implements Wmi_Transport {
 			return null;
 		}
 
-		$host = trim($request->hostname);
+		// Stored device hostnames may carry an IPv6 literal in URL brackets.
+		$host = preg_replace('/^\[([0-9A-Fa-f:.]+)\]$/', '$1', trim($request->hostname));
 
 		if (filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) !== false) {
 			$host = '[' . $host . ']';
@@ -909,6 +910,14 @@ final class Winrm_Http_Transport implements Wmi_Transport {
 	 * @return array{dir: string, previous: string|false}|null
 	 */
 	private function kerberos_login(Wmi_Request $request): ?array {
+		// kinit reads one line from a blocking pipe written before the timeout
+		// starts, so keep the password to one short line.
+		if (strlen($request->password) > 1024 || preg_match('/[\r\n\0]/', $request->password)) {
+			$this->error = 'ERROR: A Kerberos password must be one line of at most 1024 bytes';
+
+			return null;
+		}
+
 		$dir = rtrim($this->temp_dir ?? sys_get_temp_dir(), '/') . '/wmi-krb5-' . bin2hex(random_bytes(8));
 
 		if (!is_dir(dirname($dir)) || !mkdir($dir, 0700)) {
