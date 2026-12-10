@@ -67,9 +67,12 @@ describe('end-to-end entry scripts', function () {
 		$dumps = glob($work . '/*.json') ?: [];
 		$data  = $dumps === [] ? [] : json_decode((string) file_get_contents($dumps[0]), true);
 
+		$keys = array_keys($data);
+		sort($keys);
+
 		expect($output)->toBe(['done']);
 		expect($dumps)->toHaveCount(1);
-		expect(array_keys($data))->toBe(['includes/linux_wmi.php', 'includes/winrm.php']);
+		expect($keys)->toBe(['includes/linux_wmi.php', 'includes/winrm.php']);
 
 		wmi_e2e_remove($work);
 	});

@@ -213,7 +213,7 @@ final class Winrm_Ntlm {
 	}
 
 	public static function ntowf_v2(string $user, string $domain, string $password): string {
-		$nt_hash = hash('md4', self::utf16($password), true);
+		$nt_hash = hash('md4', self::utf16($password), true); // NOSONAR: MS-NLMP defines the NT hash as MD4 of the password; protocol input, not storage
 
 		return hash_hmac('md5', self::utf16(mb_strtoupper($user, 'UTF-8') . $domain), $nt_hash, true);
 	}
@@ -258,7 +258,7 @@ final class Winrm_Ntlm {
 
 		$application = 'tls-server-end-point:' . hash($algorithm, $der, true);
 
-		return md5(pack('V5', 0, 0, 0, 0, strlen($application)) . $application, true);
+		return md5(pack('V5', 0, 0, 0, 0, strlen($application)) . $application, true); // NOSONAR: the NTLM channel binding token is the MD5 of gss_channel_bindings_struct by specification
 	}
 
 	/**
@@ -360,7 +360,7 @@ final class Winrm_Http_Transport implements Wmi_Transport {
 	private const NS_SOAP = 'http://www.w3.org/2003/05/soap-envelope';
 	private const NS_ADDR = 'http://schemas.xmlsoap.org/ws/2004/08/addressing';
 	private const NS_ENUM = 'http://schemas.xmlsoap.org/ws/2004/09/enumeration';
-	private const NS_WSMAN = 'http://schemas.dmtf.org/wbem/wsman/1/wsman.xsd';
+	private const NS_WSMAN = 'http://schemas.dmtf.org/wbem/wsman/1/wsman.xsd'; // NOSONAR: XML namespace name, never fetched
 	private const NS_XSI  = 'http://www.w3.org/2001/XMLSchema-instance';
 
 	private const ACTION_ENUMERATE = 'http://schemas.xmlsoap.org/ws/2004/09/enumeration/Enumerate';

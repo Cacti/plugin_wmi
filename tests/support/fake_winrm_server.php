@@ -284,7 +284,7 @@ function fake_winrm_verify(string $dir, array $users, string $token, array $chal
 		return ['ok' => false, 'cbt' => null, 'user' => null];
 	}
 
-	$hash  = hash('md4', mb_convert_encoding($users[$account], 'UTF-16LE', 'UTF-8'), true);
+	$hash  = hash('md4', mb_convert_encoding($users[$account], 'UTF-16LE', 'UTF-8'), true); // NOSONAR: MS-NLMP NT hash
 	$ntowf = hash_hmac('md5', mb_convert_encoding(mb_strtoupper($user) . $domain, 'UTF-16LE', 'UTF-8'), $hash, true);
 	$proof = substr($nt, 0, 16);
 	$blob  = substr($nt, 16);
@@ -307,7 +307,7 @@ function fake_winrm_verify(string $dir, array $users, string $token, array $chal
 			preg_match('/-----BEGIN CERTIFICATE-----(.+?)-----END CERTIFICATE-----/s', $pem, $c);
 			$der         = base64_decode(preg_replace('/\s+/', '', $c[1]));
 			$application = 'tls-server-end-point:' . hash('sha256', $der, true);
-			$expected    = md5(pack('V5', 0, 0, 0, 0, strlen($application)) . $application, true);
+			$expected    = md5(pack('V5', 0, 0, 0, 0, strlen($application)) . $application, true); // NOSONAR: NTLM channel binding digest
 
 			$cbt = hash_equals($expected, substr($blob, $offset + 4, $len)) ? 'match' : 'mismatch';
 		}
@@ -334,7 +334,7 @@ function fake_winrm_soap(string $dir, $connection, string $body, string $local, 
 
 	$xpath = new DOMXPath($document);
 	$xpath->registerNamespace('a', 'http://schemas.xmlsoap.org/ws/2004/08/addressing');
-	$xpath->registerNamespace('w', 'http://schemas.dmtf.org/wbem/wsman/1/wsman.xsd');
+	$xpath->registerNamespace('w', 'http://schemas.dmtf.org/wbem/wsman/1/wsman.xsd'); // NOSONAR: XML namespace name
 	$xpath->registerNamespace('n', 'http://schemas.xmlsoap.org/ws/2004/09/enumeration');
 
 	$action   = (string) $xpath->evaluate('string(//a:Action)');
