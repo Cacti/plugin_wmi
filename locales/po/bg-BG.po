@@ -51,6 +51,11 @@ msgid "ERROR:"
 msgstr "Грешка: Файлът не може да бъде изтрит:"
 
 #: setup.php
+#, php-format
+msgid "ERROR: WMI requires PHP %s or later; this server runs PHP %s. Upgrade PHP before installing or enabling the plugin."
+msgstr ""
+
+#: setup.php
 msgid "WMI Management"
 msgstr "Управление на WMI"
 
