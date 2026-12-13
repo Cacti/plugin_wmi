@@ -21,11 +21,12 @@ This README describes the `develop` source branch.
 
 | Code | Plugin version | Minimum Cacti declared in `INFO` |
 | --- | --- | --- |
-| [Source branch](https://github.com/Cacti/plugin_wmi/blob/develop/INFO) | 2.0 | 1.2.29 |
+| [2.0.1 release](https://github.com/Cacti/plugin_wmi/releases/tag/v2.0.1) | 2.0.1 | 1.2.29 |
+| [Source branch](https://github.com/Cacti/plugin_wmi/blob/develop/INFO) | 2.0.1 | 1.2.29 |
 
-No GitHub release is published for this repository. The source version above
-is not a published-release designation. Follow the development caveats and
-requirements in this README before deployment.
+2.0.1 is the current release; 2.0 was the first published release since 1.1.
+Follow the development caveats and requirements in this README before
+deployment.
 
 Install this plugin in **`<cacti-root>/plugins/wmi`**, using the directory
 name `wmi` rather than `plugin_wmi`.
