@@ -21,7 +21,7 @@ This README describes the `develop` source branch.
 
 | Code | Plugin version | Minimum Cacti declared in `INFO` |
 | --- | --- | --- |
-| [Source branch](https://github.com/Cacti/plugin_wmi/blob/develop/INFO) | 2.0 | 1.1.4 |
+| [Source branch](https://github.com/Cacti/plugin_wmi/blob/develop/INFO) | 2.0 | 1.2.29 |
 
 No GitHub release is published for this repository. The source version above
 is not a published-release designation. Follow the development caveats and
@@ -34,14 +34,16 @@ See [CHANGELOG.md](https://github.com/Cacti/plugin_wmi/blob/develop/CHANGELOG.md
 
 ## Requirements
 
-- PHP 8.2 or newer.  The CI matrix runs PHP 8.2 through 8.5, with a
+- PHP 8.2 or newer (`php` in `INFO`).  `setup.php` refuses to install, upgrade
+  or enable the plugin on an older PHP and logs why.  The CI matrix runs PHP 8.2 through 8.5, with a
   non-blocking PHP 8.6 experimental job.  Cacti's own requirement can be
   higher: the current 1.2.x branch needs PHP 8.2 and Cacti develop needs 8.3.
-- Cacti 1.2, although `INFO` declares 1.1.4 as the minimum.  Every Cacti core
-  function the plugin calls exists in the 1.2.0 release, except
-  `auth_augment_roles()`, which the plugin calls only when it
-  exists.  Installing, enabling, disabling and uninstalling the plugin, and
-  opening its pages, were run on Cacti 1.2.20 (on PHP 8.1), 1.2.31, the 1.2.x
+- Cacti 1.2.29 or later in the 1.2 series (`compat` in `INFO`), the same floor
+  as the other Cacti plugins.  Every core function and hook the plugin calls
+  exists in Cacti 1.2.24, except `auth_augment_roles()`, which the plugin calls
+  only when it exists.  Cacti's PHP 8.2 fixes landed in 1.2.23 and 1.2.24.
+  Installing, enabling, disabling and uninstalling the plugin, and
+  opening its pages, were run on Cacti 1.2.31, the 1.2.x
   branch (1.2.32) and Cacti develop (1.3.0).  Nothing was run on other
   releases.  CI runs against the 1.2.x branch.
 - The MariaDB or MySQL server Cacti already uses.  One of the plugin's tables,
@@ -86,9 +88,6 @@ Cacti directory:
 ```
 php cli/plugin_manage.php --plugin=wmi --install --enable
 ```
-
-The Cacti 1.2.20 release has no `cli/plugin_manage.php`; use the Plugins page
-there.
 
 Installing creates seven tables (see Tables), adds a `wmi_account` column to
 Cacti's `host` table, registers the WMI Management realm and the plugin's

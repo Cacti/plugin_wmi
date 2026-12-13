@@ -1,5 +1,9 @@
 ## ChangeLog
 
+--- develop ---
+
+* issue#72: Declare the Cacti and PHP versions the plugin needs: `INFO` now says `compat = 1.2.29` (was 1.1.4, which cannot run on PHP 8.2) and `php = 8.2`, and `setup.php` refuses to install, upgrade or enable the plugin on an older PHP with a translated message in the Cacti log, as Thold does
+
 --- 2.0 ---
 
 * security: Stop granting the Template Editor role the WMI account management and live Query Tool pages; only query definition (`wmi_queries.php`) is added to that role, and credentials and the Query Tool stay behind the WMI Management realm (GHSA-qfvm-j32g-cxr8)

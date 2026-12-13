@@ -48,10 +48,13 @@ function plugin_wmi_csp_nonce(): string {
  * plugin architecture when an administrator installs this plugin from
  * Console > Plugin Management.
  *
+ * @param int|null $php_version_id A PHP_VERSION_ID to test instead of the
+ *                                 running interpreter's; for tests.
+ *
  * @return false|null False when PHP is below the plugin minimum.
  */
-function plugin_wmi_install() {
-	if (!plugin_wmi_check_config()) {
+function plugin_wmi_install(?int $php_version_id = null) {
+	if (!plugin_wmi_check_config($php_version_id)) {
 		return false;
 	}
 
@@ -148,10 +151,53 @@ function plugin_wmi_uninstall() {
 }
 
 /**
- * Cacti checks this hook before enabling the plugin's runtime hooks.
+ * Reports whether the running PHP meets this plugin's minimum, which INFO
+ * declares as `php`. Cacti reads no PHP requirement from INFO, so
+ * plugin_wmi_install(), plugin_wmi_upgrade() and plugin_wmi_check_config()
+ * enforce it: Cacti leaves a plugin whose install returns false with its
+ * hooks disabled and refuses to enable one whose check_config returns false.
+ *
+ * @param int|null $version_id A PHP_VERSION_ID to test; null tests the
+ *                             running interpreter.
+ *
+ * @return bool True when the PHP version is supported.
  */
-function plugin_wmi_check_config() {
-	return PHP_VERSION_ID >= 80200;
+function wmi_php_supported(?int $version_id = null): bool {
+	return ($version_id ?? PHP_VERSION_ID) >= 80200;
+}
+
+/**
+ * Builds the message logged when the PHP version is not supported.
+ *
+ * @param int|null $version_id A PHP_VERSION_ID to describe; null describes
+ *                             the running interpreter.
+ *
+ * @return string The translated message naming the required and the running
+ *                version.
+ */
+function wmi_php_unsupported_message(?int $version_id = null): string {
+	$version_id ??= PHP_VERSION_ID;
+
+	return sprintf(__('ERROR: WMI requires PHP %s or later; this server runs PHP %s. Upgrade PHP before installing or enabling the plugin.', 'wmi'), '8.2', sprintf('%d.%d.%d', intdiv($version_id, 10000), intdiv($version_id % 10000, 100), $version_id % 100));
+}
+
+/**
+ * Cacti checks this hook before enabling the plugin's runtime hooks. Refuses
+ * (false) and logs why when the PHP version is not supported.
+ *
+ * @param int|null $php_version_id A PHP_VERSION_ID to test instead of the
+ *                                 running interpreter's; for tests.
+ *
+ * @return bool True when the PHP version is supported.
+ */
+function plugin_wmi_check_config(?int $php_version_id = null): bool {
+	if (!wmi_php_supported($php_version_id)) {
+		cacti_log(wmi_php_unsupported_message($php_version_id), false, 'WMI');
+
+		return false;
+	}
+
+	return true;
 }
 
 /**
@@ -161,10 +207,13 @@ function plugin_wmi_check_config() {
  * increases. It provisions any new plugin schema columns before pruning
  * files from earlier releases.
  *
+ * @param int|null $php_version_id A PHP_VERSION_ID to test instead of the
+ *                                 running interpreter's; for tests.
+ *
  * @return bool True after schema provisioning and file pruning complete, or false on unsupported PHP.
  */
-function plugin_wmi_upgrade() {
-	if (!plugin_wmi_check_config()) {
+function plugin_wmi_upgrade(?int $php_version_id = null) {
+	if (!plugin_wmi_check_config($php_version_id)) {
 		return false;
 	}
 

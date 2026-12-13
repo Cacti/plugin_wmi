@@ -14,6 +14,20 @@ $collect = PHP_SAPI === 'phpdbg';
 if ($collect) {
 	phpdbg_start_oplog();
 }
+
+// The refusal path logs and translates its message through Cacti helpers that
+// do not exist before Cacti is bootstrapped.
+if (!function_exists('__')) {
+	function __(string $text, string $domain = 'default'): string {
+		return $text;
+	}
+}
+
+if (!function_exists('cacti_log')) {
+	function cacti_log($message, $also_print = false, $log_type = ''): void {
+	}
+}
+
 require $setup;
 
 // Run before Cacti is bootstrapped so a database or hook registration call
