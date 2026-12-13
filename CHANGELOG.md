@@ -19,6 +19,7 @@
 * issue#54: Refresh `locales/po/cacti.pot` to match current PHP source strings and remove orphan `locales/LC_MESSAGES/ka.mo`
 * issue#61: Batch permission changes in plugin CI and fail the log check when the Cacti log is missing or unreadable
 * issue#63: Require PHP 8.2 or later to install, enable or upgrade the WMI plugin, and use PHP 8.2 idioms throughout
+* issue#72: Declare the Cacti and PHP versions the plugin needs: `INFO` now says `compat = 1.2.29` (was 1.1.4, which cannot run on PHP 8.2) and `php = 8.2`, and `setup.php` refuses to install, upgrade or enable the plugin on an older PHP with a translated message in the Cacti log, as Thold does
 * issue: Index cached WMI rows by every column of a comma separated primary key, keep composite indexes distinct, and stop overwriting multi-row results
 * issue: Purge WMI cache rows the device stopped returning, keep the existing rows when a query fails, and clear stale cache values after a successful empty result
 * issue: Expire stale `wmi_processes` lock rows and stop the master poller waiting indefinitely for collectors that died
