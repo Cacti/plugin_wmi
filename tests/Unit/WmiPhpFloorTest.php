@@ -67,12 +67,11 @@ it('declares the same minimum in INFO as the code enforces', function () {
 	expect(wmi_php_supported(80199))->toBeFalse();
 });
 
-it('declares a Cacti floor that runs on PHP 8.2 and is not newer than 1.2.31', function () {
+it('declares a Cacti floor that includes the PHP 8.2 fixes', function () {
 	$info = parse_ini_file(dirname(__DIR__, 2) . '/INFO', true);
 
 	expect($info['info']['compat'])->toBe('1.2.29');
 	expect(version_compare($info['info']['compat'], '1.2.23', '>='))->toBeTrue();
-	expect(version_compare($info['info']['compat'], '1.2.31', '<='))->toBeTrue();
 });
 
 it('refuses to install on an unsupported PHP before touching anything', function () {

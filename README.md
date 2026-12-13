@@ -39,9 +39,9 @@ See [CHANGELOG.md](https://github.com/Cacti/plugin_wmi/blob/develop/CHANGELOG.md
   non-blocking PHP 8.6 experimental job.  Cacti's own requirement can be
   higher: the current 1.2.x branch needs PHP 8.2 and Cacti develop needs 8.3.
 - Cacti 1.2.29 or later in the 1.2 series (`compat` in `INFO`), the same floor
-  as the other Cacti plugins.  Cacti 1.2.24 is the oldest release that both
-  supports PHP 8.2 and provides every core function and hook the plugin calls,
-  except `auth_augment_roles()`, which the plugin calls only when it exists.
+  as the other Cacti plugins.  Every core function and hook the plugin calls
+  exists in Cacti 1.2.24, except `auth_augment_roles()`, which the plugin calls
+  only when it exists.  Cacti's PHP 8.2 fixes landed in 1.2.23 and 1.2.24.
   Installing, enabling, disabling and uninstalling the plugin, and
   opening its pages, were run on Cacti 1.2.31, the 1.2.x
   branch (1.2.32) and Cacti develop (1.3.0).  Nothing was run on other
@@ -88,9 +88,6 @@ Cacti directory:
 ```
 php cli/plugin_manage.php --plugin=wmi --install --enable
 ```
-
-The Cacti 1.2.20 release has no `cli/plugin_manage.php`; use the Plugins page
-there.
 
 Installing creates seven tables (see Tables), adds a `wmi_account` column to
 Cacti's `host` table, registers the WMI Management realm and the plugin's
