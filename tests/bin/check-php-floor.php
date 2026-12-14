@@ -18,8 +18,8 @@ if ($collect) {
 // The refusal path logs and translates its message through Cacti helpers that
 // do not exist before Cacti is bootstrapped.
 if (!function_exists('__')) {
-	function __(string $text, string $domain = 'default'): string {
-		return $text;
+	function __(string $text, ...$args): string {
+		return $args ? vsprintf($text, $args) : $text;
 	}
 }
 

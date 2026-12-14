@@ -185,7 +185,11 @@ if (!function_exists('html_escape')) {
 }
 
 if (!function_exists('__')) {
-	function __($text, $domain = '') {
+	function __($text, ...$args) {
+		if ($args && preg_match('/%(?:\d+\$)?[sd]/', str_replace('%%', '', $text))) {
+			return vsprintf($text, $args);
+		}
+
 		return $text;
 	}
 }
