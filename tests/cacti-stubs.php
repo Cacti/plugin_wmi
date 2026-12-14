@@ -19,5 +19,5 @@ function db_fetch_row_prepared(string $sql, array $params = [], bool $log = true
 function cacti_escapeshellarg(string $string, bool $quote = true): string {
 }
 
-function __(string $text, string $domain = 'default'): string {
+function __(string $text, mixed ...$args): string {
 }
