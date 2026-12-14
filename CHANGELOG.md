@@ -1,6 +1,6 @@
 ## ChangeLog
 
---- Unreleased ---
+--- develop ---
 
 * issue#76: Log the required and running PHP versions without a formatting error when installation, activation or upgrade is refused
 
