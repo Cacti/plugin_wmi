@@ -1,5 +1,9 @@
 ## ChangeLog
 
+--- develop ---
+
+* issue#79: Answer 403 instead of 500 for the script directory on Apache 2.4 without mod_access_compat
+
 --- 2.0.2 ---
 
 * issue#76: Log the required and running PHP versions without a formatting error when installation, activation or upgrade is refused
