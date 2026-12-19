@@ -10,7 +10,7 @@
 /*
  * Drives the cache refresh and the poller_wmi.php master and child against a
  * real Cacti installation and its database, with a stand-in WinRM HTTPS
- * listener (tests/support/fake_winrm_server.php) for the Windows hosts. Run by CollectorFlowTest.php in its own
+ * listener (tests/support/fake_winrm_server.php) for the Windows hosts. Run by collector_flow_test.php in its own
  * process; prints one JSON document of observations on the last line.
  *
  * tests/ ships inside the plugin directory, so this file must do nothing when
