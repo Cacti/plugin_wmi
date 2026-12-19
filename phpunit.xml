@@ -14,12 +14,12 @@
     </php>
     <testsuites>
         <testsuite name="Plugin WMI">
-            <directory>tests/Security</directory>
-            <directory>tests/Unit</directory>
-            <directory>tests/Integration</directory>
-            <directory>tests/E2E</directory>
+            <directory suffix="_test.php">tests/security</directory>
+            <directory suffix="_test.php">tests/unit</directory>
+            <directory suffix="_test.php">tests/integration</directory>
+            <directory suffix="_test.php">tests/e2e</directory>
             <file>tests/test_tab_wrapper.php</file>
-            <file>tests/WmiPowerShellTransportTest.php</file>
+            <file>tests/wmi_power_shell_transport_test.php</file>
         </testsuite>
     </testsuites>
 

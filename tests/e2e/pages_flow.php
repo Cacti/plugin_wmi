@@ -12,7 +12,7 @@
  * Device Template hook through real HTTP requests to PHP's built-in server,
  * against a real Cacti installation and database, with a stand-in WinRM
  * HTTPS listener. Run by
- * PagesFlowTest.php in its own process; prints one JSON document of
+ * pages_flow_test.php in its own process; prints one JSON document of
  * observations on the last line.
  *
  * tests/ ships inside the plugin directory, so this file must do nothing when
