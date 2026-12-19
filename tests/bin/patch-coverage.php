@@ -25,7 +25,7 @@
  * Usage: php tests/bin/patch-coverage.php <clover.xml> <base-ref> [min-percent] [floor-coverage.json] [e2e-dump-dir]
  *
  * The optional dump directory holds the per-process line dumps that
- * tests/E2E/coverage_prepend.php writes when the end-to-end suites run with
+ * tests/e2e/coverage_prepend.php writes when the end-to-end suites run with
  * WMI_E2E_COV set. Entry points that cannot load in the unit process (the
  * console pages, the script-server scripts and the poller) are measured
  * through them.

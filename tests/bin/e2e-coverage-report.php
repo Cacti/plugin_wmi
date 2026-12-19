@@ -11,7 +11,7 @@
  * Traceability report for the lines a branch changes.
  *
  * Merges the Clover report of the in-process unit tests with the per-process
- * dumps that tests/E2E/coverage_prepend.php writes while the real entry points
+ * dumps that tests/e2e/coverage_prepend.php writes while the real entry points
  * (poller master and child, web pages, the collector) run, then lists for
  * every changed executable line which suites executed it. Entry points that
  * cannot be loaded in the unit process (poller_wmi.php, wmi_accounts.php,
