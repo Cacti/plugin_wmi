@@ -65,3 +65,44 @@ it('exposes namespaced Cacti\\Plugin\\Wmi\\WmiToolkit methods directly', functio
 		->and(WmiToolkit::accountHealthAlerts([]))->toHaveCount(1)
 		->and(WmiToolkit::resolveQueryDir('/workspace/plugins/wmi/'))->toBe('/workspace/plugins/wmi/templates');
 });
+
+it('ignores malformed query records without dropping a valid query in the same batch', function () {
+	$query = ['host_id' => 4, 'account_id' => 2, 'enabled' => true];
+
+	expect(wmi_batch_queries_by_host([null, $query, 'invalid']))->toBe([
+		'4:2' => ['host_id' => 4, 'account_id' => 2, 'queries' => [$query]],
+	]);
+});
+
+it('uses a readable fallback for an account with a malformed display name', function () {
+	$alerts = wmi_account_health_alerts([['name' => [], 'enabled' => false, 'username' => 'collector']]);
+
+	expect($alerts)->toBe(["WMI account 'unknown' is disabled; associated graphs will report -nan."]);
+});
+
+it('honors optional core decisions and registers normalized query directories', function () {
+	require_once __DIR__ . '/../e2e/runner.php';
+	$result = wmi_e2e_run('toolkit_flow.php');
+
+	expect($result['driver_failed'] ?? '')->toBe('')
+		->and($result['capabilities'])->toBe([true, false])
+		->and($result['command'])->toBe(['ok' => false, 'binary' => 'pwsh', 'args' => ['-NoProfile'], 'error' => 'disabled_by_core'])
+		->and($result['saved'])->toBe([true, false])
+		->and($result['directories'])->toBe([['wmi', 'templates'], ['wmi', 'C:/wmi/templates']]);
+});
+
+it('validates endpoint hosts when the full plugin library has not been loaded', function () {
+	require_once __DIR__ . '/../e2e/runner.php';
+	$result = wmi_e2e_run('toolkit_flow.php');
+
+	expect($result['driver_failed'] ?? '')->toBe('')
+		->and($result['endpoints'])->toBe([
+			'[2001:db8::1]'   => 'https://[2001:db8::1]:5986/wsman',
+			'192.0.2.10'      => 'https://192.0.2.10:5986/wsman',
+			'server.example.' => 'https://server.example.:5986/wsman',
+			'.'               => 'invalid_host',
+			'two..labels'     => 'invalid_host',
+			'server.123'      => 'invalid_host',
+			'[not-ipv6]'      => 'invalid_host',
+		]);
+});

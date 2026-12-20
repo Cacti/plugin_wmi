@@ -24,7 +24,7 @@ describe('end-to-end entry scripts', function () {
 
 		expect($output)->toBe([]);
 		expect($status)->toBe(0);
-	})->with(['collector_flow.php', 'pages_flow.php', 'e2e_common.php', 'coverage_prepend.php', '../support/fake_winrm_server.php']);
+	})->with(['collector_flow.php', 'pages_flow.php', 'toolkit_flow.php', 'e2e_common.php', 'coverage_prepend.php', '../support/fake_winrm_server.php']);
 
 	it('do nothing when the work directory is missing', function (string $script) {
 		$output = [];
@@ -32,7 +32,7 @@ describe('end-to-end entry scripts', function () {
 		exec('WMI_E2E=1 WMI_E2E_WORKDIR=/nonexistent-wmi-e2e ' . escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg(__DIR__ . '/' . $script) . ' 2>&1', $output);
 
 		expect($output)->toBe([]);
-	})->with(['collector_flow.php', 'pages_flow.php', 'e2e_common.php']);
+	})->with(['collector_flow.php', 'pages_flow.php', 'toolkit_flow.php', 'e2e_common.php']);
 
 	it('record no coverage unless a coverage directory is named', function () {
 		$work = sys_get_temp_dir() . '/wmi-e2e-' . bin2hex(random_bytes(4));
