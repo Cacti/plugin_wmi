@@ -20,6 +20,10 @@
             <directory suffix="_test.php">tests/e2e</directory>
             <file>tests/test_tab_wrapper.php</file>
             <file>tests/wmi_power_shell_transport_test.php</file>
+            <file>tests/unit/WmiGoldenRecordTest.php</file>
+            <file>tests/unit/WmiPropertyTest.php</file>
+            <file>tests/unit/WmiFuzzTest.php</file>
+            <file>tests/integration/WmiFullStackTest.php</file>
         </testsuite>
     </testsuites>
 
@@ -35,6 +39,7 @@
             <file>includes/functions.php</file>
             <file>includes/linux_wmi.php</file>
             <file>includes/winrm.php</file>
+            <file>includes/wmi_enhancements.php</file>
         </include>
     </source>
 </phpunit>
