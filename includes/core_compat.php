@@ -22,15 +22,15 @@
  +-------------------------------------------------------------------------+
 */
 
+require_once __DIR__ . '/Wmi/WmiToolkit.php';
+
+use Cacti\Plugin\Wmi\WmiToolkit;
+
 /**
  * Capability negotiation with Cacti core (falls back cleanly on 1.2.x).
  */
 function wmi_core_supports(string $capability): bool {
-	if (function_exists('cacti_supports')) {
-		return cacti_supports($capability);
-	}
-
-	return false;
+	return WmiToolkit::coreSupports($capability);
 }
 
 /**
@@ -44,40 +44,12 @@ function wmi_core_supports(string $capability): bool {
  * @return array{ok:bool, binary:string, args:array<int, string>, error:string}
  */
 function wmi_process_command(string $binary, array $args = array()): array {
-	if (function_exists('cacti_plugin_process_command')) {
-		return cacti_plugin_process_command($binary, $args);
-	}
-
-	if ($binary === '' || strpos($binary, "\0") !== false) {
-		return array('ok' => false, 'binary' => '', 'args' => array(), 'error' => 'invalid_binary');
-	}
-
-	$clean = array();
-
-	foreach ($args as $arg) {
-		if (!is_scalar($arg) && !(is_object($arg) && method_exists($arg, '__toString'))) {
-			return array('ok' => false, 'binary' => '', 'args' => array(), 'error' => 'invalid_argument');
-		}
-
-		$s = (string) $arg;
-
-		if (strpos($s, "\0") !== false) {
-			return array('ok' => false, 'binary' => '', 'args' => array(), 'error' => 'invalid_argument');
-		}
-
-		$clean[] = $s;
-	}
-
-	return array('ok' => true, 'binary' => $binary, 'args' => $clean, 'error' => '');
+	return WmiToolkit::processCommand($binary, $args);
 }
 
 /**
  * Strict sql_save() result check (false/null vs valid id).
  */
 function wmi_sql_save_ok(mixed $result): bool {
-	if (function_exists('cacti_sql_save_ok')) {
-		return cacti_sql_save_ok($result);
-	}
-
-	return $result !== false && $result !== null && is_numeric($result) && (int) $result >= 0;
+	return WmiToolkit::sqlSaveOk($result);
 }

@@ -22,8 +22,11 @@
  +-------------------------------------------------------------------------+
 */
 
+use Cacti\Plugin\Wmi\WmiToolkit;
+
 beforeAll(function () {
 	require_once __DIR__ . '/../../includes/core_compat.php';
+	require_once __DIR__ . '/../../includes/wmi_enhancements.php';
 });
 
 it('validates argv-only WMI transport commands and rejects NUL bytes and non-scalars', function () {
@@ -42,4 +45,23 @@ it('negotiates core capabilities and checks sql_save results cleanly', function 
 		->and(wmi_sql_save_ok(0))->toBeTrue()
 		->and(wmi_sql_save_ok(false))->toBeFalse()
 		->and(wmi_sql_save_ok(null))->toBeFalse();
+});
+
+it('exposes namespaced Cacti\\Plugin\\Wmi\\WmiToolkit methods directly', function () {
+	expect(WmiToolkit::coreSupports('safe_process'))->toBeBool()
+		->and(WmiToolkit::processCommand('/usr/bin/pwsh', ['-NoProfile', 123]))->toBe([
+			'ok'     => true,
+			'binary' => '/usr/bin/pwsh',
+			'args'   => ['-NoProfile', '123'],
+			'error'  => '',
+		])
+		->and(WmiToolkit::sqlSaveOk(42))->toBeTrue()
+		->and(WmiToolkit::sqlSaveOk(false))->toBeFalse()
+		->and(WmiToolkit::batchQueriesByHost([
+			['host_id' => 1, 'account_id' => 2, 'enabled' => true],
+			['host_id' => 1, 'account_id' => 2, 'enabled' => false],
+		]))->toHaveKey('1:2')
+		->and(WmiToolkit::winrmEndpointConfig('win01.example.com')['url'])->toBe('https://win01.example.com:5986/wsman')
+		->and(WmiToolkit::accountHealthAlerts([]))->toHaveCount(1)
+		->and(WmiToolkit::resolveQueryDir('/workspace/plugins/wmi/'))->toBe('/workspace/plugins/wmi/templates');
 });
