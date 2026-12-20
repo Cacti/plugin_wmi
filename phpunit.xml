@@ -31,6 +31,7 @@
     <source>
         <include>
             <file>setup.php</file>
+            <file>includes/core_compat.php</file>
             <file>includes/functions.php</file>
             <file>includes/linux_wmi.php</file>
             <file>includes/winrm.php</file>
