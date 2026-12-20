@@ -3,6 +3,7 @@
 --- develop ---
 
 * issue#79: Answer 403 instead of 500 for the script directory on Apache 2.4 without mod_access_compat
+* issue#84: Include the core compatibility tests in the default WMI test run
 
 --- 2.0.2 ---
 
