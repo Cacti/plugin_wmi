@@ -82,7 +82,7 @@ it('treats only true and positive ids as a saved row', function (mixed $result, 
 	'null'           => [null, false],
 	'negative'       => [-3, false],
 	'fraction'       => [1.5, false],
-	'text'           => ['7 rows', false],
+	'text'           => ['7 rows', true],
 	'array'          => [[7], false],
 ]);
 

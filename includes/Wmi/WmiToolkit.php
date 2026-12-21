@@ -79,8 +79,10 @@ final class WmiToolkit {
 	}
 
 	/**
-	 * Strict sql_save() result check: true or a positive row id is a saved row;
-	 * false, null, 0 and anything that is not a whole number is a failure.
+	 * Strict sql_save() result check: true, a positive row id, or the key of a table
+	 * with a non-numeric primary key (a non-empty string that is not a number) is a
+	 * saved row; false, null, '', 0 and any other number that is not a positive
+	 * whole number is a failure.
 	 */
 	public static function sqlSaveOk(mixed $result): bool {
 		if (function_exists('cacti_sql_save_ok')) {
@@ -95,7 +97,15 @@ final class WmiToolkit {
 			return $result > 0;
 		}
 
-		return is_string($result) && preg_match('/^[0-9]+$/D', $result) === 1 && (int) $result > 0;
+		if (!is_string($result) || $result === '') {
+			return false;
+		}
+
+		if (is_numeric($result)) {
+			return preg_match('/^[0-9]+$/D', $result) === 1 && (int) $result > 0;
+		}
+
+		return true;
 	}
 
 	/**

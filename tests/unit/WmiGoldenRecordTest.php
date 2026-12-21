@@ -57,7 +57,7 @@ it('matches golden records for core_compat helpers', function () {
 		->and(wmi_sql_save_ok('15'))->toBeTrue()
 		->and(wmi_sql_save_ok(0))->toBeFalse()
 		->and(wmi_sql_save_ok('0'))->toBeFalse()
-		->and(wmi_sql_save_ok('15 rows'))->toBeFalse()
+		->and(wmi_sql_save_ok('15 rows'))->toBeTrue()
 		->and(wmi_sql_save_ok(false))->toBeFalse()
 		->and(wmi_sql_save_ok(null))->toBeFalse()
 		->and(wmi_sql_save_ok(-1))->toBeFalse();
