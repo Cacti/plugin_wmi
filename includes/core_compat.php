@@ -36,9 +36,10 @@ function wmi_core_supports(string $capability): bool {
 /**
  * Builds a validated argv-only command descriptor for WMI / PowerShell
  * transport calls, delegating to core's cacti_plugin_process_command() when
- * available.
+ * available. Without it the binary must be an absolute path to an existing,
+ * executable file; see WmiToolkit::processCommand().
  *
- * @param string            $binary Executable path.
+ * @param string            $binary Absolute path of the executable.
  * @param array<int, mixed> $args   Literal argument vector.
  *
  * @return array{ok:bool, binary:string, args:array<int, string>, error:string}
@@ -48,7 +49,8 @@ function wmi_process_command(string $binary, array $args = array()): array {
 }
 
 /**
- * Strict sql_save() result check (false/null vs valid id).
+ * Strict sql_save() result check: true or a positive id is a saved row, false,
+ * null and 0 are not.
  */
 function wmi_sql_save_ok(mixed $result): bool {
 	return WmiToolkit::sqlSaveOk($result);

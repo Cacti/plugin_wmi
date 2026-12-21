@@ -30,28 +30,83 @@ beforeAll(function () {
 });
 
 it('validates argv-only WMI transport commands and rejects NUL bytes and non-scalars', function () {
-	$ok = wmi_process_command('/usr/bin/pwsh', ['-NoProfile', '-Command', 'Get-CimInstance']);
+	$ok = wmi_process_command(PHP_BINARY, ['-NoProfile', '-Command', 'Get-CimInstance']);
 
 	expect($ok['ok'])->toBeTrue()
 		->and($ok['args'])->toBe(['-NoProfile', '-Command', 'Get-CimInstance'])
 		->and(wmi_process_command('', ['-NoProfile'])['ok'])->toBeFalse()
-		->and(wmi_process_command('/usr/bin/pwsh', ["bad\0arg"])['ok'])->toBeFalse()
-		->and(wmi_process_command('/usr/bin/pwsh', [['nested']])['ok'])->toBeFalse();
+		->and(wmi_process_command(PHP_BINARY, ["bad\0arg"])['ok'])->toBeFalse()
+		->and(wmi_process_command(PHP_BINARY, [['nested']])['ok'])->toBeFalse();
 });
 
 it('negotiates core capabilities and checks sql_save results cleanly', function () {
 	expect(wmi_core_supports('safe_process'))->toBeBool()
 		->and(wmi_sql_save_ok(7))->toBeTrue()
-		->and(wmi_sql_save_ok(0))->toBeTrue()
+		->and(wmi_sql_save_ok(0))->toBeFalse()
 		->and(wmi_sql_save_ok(false))->toBeFalse()
 		->and(wmi_sql_save_ok(null))->toBeFalse();
 });
 
+it('refuses a transport binary that is not an absolute path to an executable file', function (string $binary) {
+	$result = wmi_process_command($binary, ['-NoProfile']);
+
+	expect($result)->toBe(['ok' => false, 'binary' => '', 'args' => [], 'error' => 'invalid_binary']);
+})->with([
+	'bare name'         => ['pwsh'],
+	'relative path'     => ['./bin/pwsh'],
+	'missing file'      => ['/nonexistent/pwsh'],
+	'directory'         => [sys_get_temp_dir()],
+	'NUL in the path'   => [PHP_BINARY . "\0evil"],
+]);
+
+it('refuses a transport binary that is not executable', function () {
+	$file = tempnam(sys_get_temp_dir(), 'wmi-bin');
+	chmod($file, 0600);
+
+	try {
+		expect(wmi_process_command($file, [])['error'])->toBe('invalid_binary');
+	} finally {
+		unlink($file);
+	}
+});
+
+it('treats only true and positive ids as a saved row', function (mixed $result, bool $saved) {
+	expect(wmi_sql_save_ok($result))->toBe($saved);
+})->with([
+	'insert id'      => [7, true],
+	'true'           => [true, true],
+	'numeric id'     => ['12', true],
+	'zero'           => [0, false],
+	'zero string'    => ['0', false],
+	'false'          => [false, false],
+	'null'           => [null, false],
+	'negative'       => [-3, false],
+	'fraction'       => [1.5, false],
+	'text'           => ['7 rows', false],
+	'array'          => [[7], false],
+]);
+
+it('chooses the WinRM scheme from the port or an explicit use_ssl, never from verify_tls', function (int $port, bool $verify_tls, ?bool $use_ssl, string $scheme) {
+	$config = wmi_winrm_endpoint_config('win01.example.com', $port, $verify_tls, 'kerberos', $use_ssl);
+
+	expect($config['ok'])->toBeTrue()
+		->and($config['scheme'])->toBe($scheme)
+		->and($config['url'])->toStartWith($scheme . '://')
+		->and($config['verify_tls'])->toBe($scheme === 'https' ? $verify_tls : false);
+})->with([
+	'custom port, TLS check off'            => [8443, false, null, 'https'],
+	'custom port, TLS check on'             => [8443, true, null, 'https'],
+	'the HTTP port'                         => [5985, true, null, 'http'],
+	'the HTTP port with SSL asked for'      => [5985, true, true, 'https'],
+	'custom port with SSL turned off'       => [8080, true, false, 'http'],
+	'the HTTPS port with SSL turned off'    => [5986, false, false, 'https'],
+]);
+
 it('exposes namespaced Cacti\\Plugin\\Wmi\\WmiToolkit methods directly', function () {
 	expect(WmiToolkit::coreSupports('safe_process'))->toBeBool()
-		->and(WmiToolkit::processCommand('/usr/bin/pwsh', ['-NoProfile', 123]))->toBe([
+		->and(WmiToolkit::processCommand(PHP_BINARY, ['-NoProfile', 123]))->toBe([
 			'ok'     => true,
-			'binary' => '/usr/bin/pwsh',
+			'binary' => PHP_BINARY,
 			'args'   => ['-NoProfile', '123'],
 			'error'  => '',
 		])

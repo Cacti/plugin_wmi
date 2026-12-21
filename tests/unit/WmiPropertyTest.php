@@ -85,7 +85,7 @@ it('conserves all enabled items across host/account partitions in wmi_batch_quer
 
 it('preserves argv elements verbatim in wmi_process_command', function () {
 	$rand     = wmi_test_prng(2002);
-	$binaries = ['/usr/bin/pwsh', '/usr/bin/wmic', 'powershell.exe'];
+	$binaries = [PHP_BINARY];
 
 	for ($trial = 0; $trial < 50; $trial++) {
 		$binary = $binaries[$rand(0, count($binaries) - 1)];

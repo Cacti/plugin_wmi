@@ -37,7 +37,7 @@ it('handles 120+ fuzzed inputs safely in wmi_process_command', function () {
 
 	for ($i = 0; $i < 120; $i++) {
 		$mode   = $i % 6;
-		$binary = $mode === 0 ? '' : ($mode === 1 ? "/usr/bin/pwsh\0evil" : '/usr/bin/pwsh');
+		$binary = $mode === 0 ? '' : ($mode === 1 ? PHP_BINARY . "\0evil" : PHP_BINARY);
 
 		if ($mode === 2) {
 			$args = [['nested' => $i]];
@@ -68,6 +68,20 @@ it('handles 120+ fuzzed inputs safely in wmi_process_command', function () {
 		} else {
 			expect($res['error'])->not->toBe('');
 		}
+
+		// A binary with a NUL byte or no path, a nested or object argument and an argument with a NUL byte never get through.
+		if ($mode <= 4) {
+			expect($res)->toBe(['ok' => false, 'binary' => '', 'args' => [], 'error' => $mode <= 1 ? 'invalid_binary' : 'invalid_argument']);
+		} else {
+			expect($res['ok'])->toBeTrue()
+				->and($res['binary'])->toBe(PHP_BINARY);
+		}
+	}
+});
+
+it('rejects a transport binary that is not an absolute executable path', function () {
+	foreach (['pwsh', 'powershell.exe', './pwsh', '../pwsh', ' ' . PHP_BINARY, '/nonexistent/pwsh', sys_get_temp_dir(), "-Command\0"] as $binary) {
+		expect(wmi_process_command($binary, ['-NoProfile'])['ok'])->toBeFalse();
 	}
 });
 
@@ -104,6 +118,22 @@ it('handles 120+ fuzzed inputs safely in wmi_winrm_endpoint_config', function ()
 		$auth = $auths[$next() % count($auths)];
 
 		$cfg = wmi_winrm_endpoint_config($host, $port, $tls, $auth);
+
+		// Whatever the other fields, a bad host, a port outside 1..65535 or an unknown mechanism is refused.
+		if (in_array($host, $bad_hosts, true) || $port < 1 || $port > 65535 || !in_array(strtolower($auth), ['kerberos', 'ntlmv2', 'basic'], true)) {
+			expect($cfg['ok'])->toBeFalse()
+				->and($cfg['url'])->toBe('')
+				->and($cfg['error'])->toBeIn(['invalid_host', 'invalid_port', 'invalid_auth']);
+		}
+
+		// A TLS check that is turned off never turns HTTPS into HTTP, and basic auth never travels over HTTP.
+		if ($cfg['ok'] && $port !== 5985) {
+			expect($cfg['scheme'])->toBe('https');
+		}
+
+		if ($cfg['ok'] && $cfg['auth'] === 'basic') {
+			expect($cfg['scheme'])->toBe('https');
+		}
 
 		expect($cfg)->toBeArray()
 			->toHaveKeys(['ok', 'host', 'port', 'scheme', 'url', 'verify_tls', 'auth', 'error'])

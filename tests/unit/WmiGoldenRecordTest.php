@@ -31,9 +31,9 @@ beforeAll(function () {
 it('matches golden records for core_compat helpers', function () {
 	expect(wmi_core_supports('__nonexistent_capability__'))->toBeFalse();
 
-	expect(wmi_process_command('/usr/bin/pwsh', ['-NoProfile', '-NonInteractive', 42]))->toBe([
+	expect(wmi_process_command(PHP_BINARY, ['-NoProfile', '-NonInteractive', 42]))->toBe([
 		'ok'     => true,
-		'binary' => '/usr/bin/pwsh',
+		'binary' => PHP_BINARY,
 		'args'   => ['-NoProfile', '-NonInteractive', '42'],
 		'error'  => '',
 	]);
@@ -45,7 +45,7 @@ it('matches golden records for core_compat helpers', function () {
 		'error'  => 'invalid_binary',
 	]);
 
-	expect(wmi_process_command('/usr/bin/pwsh', ["bad\0arg"]))->toBe([
+	expect(wmi_process_command(PHP_BINARY, ["bad\0arg"]))->toBe([
 		'ok'     => false,
 		'binary' => '',
 		'args'   => [],
@@ -53,7 +53,11 @@ it('matches golden records for core_compat helpers', function () {
 	]);
 
 	expect(wmi_sql_save_ok(15))->toBeTrue()
-		->and(wmi_sql_save_ok(0))->toBeTrue()
+		->and(wmi_sql_save_ok(true))->toBeTrue()
+		->and(wmi_sql_save_ok('15'))->toBeTrue()
+		->and(wmi_sql_save_ok(0))->toBeFalse()
+		->and(wmi_sql_save_ok('0'))->toBeFalse()
+		->and(wmi_sql_save_ok('15 rows'))->toBeFalse()
 		->and(wmi_sql_save_ok(false))->toBeFalse()
 		->and(wmi_sql_save_ok(null))->toBeFalse()
 		->and(wmi_sql_save_ok(-1))->toBeFalse();

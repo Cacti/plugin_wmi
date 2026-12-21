@@ -45,11 +45,14 @@ function wmi_batch_queries_by_host(array $items): array {
  * @param int    $port       TCP port (1..65535); 5986 enforces HTTPS.
  * @param bool   $verify_tls Whether TLS certificates are verified on HTTPS endpoints.
  * @param string $auth       Authentication mechanism: kerberos, ntlmv2, or basic.
+ * @param bool|null $use_ssl True for https, false for http (except on 5986); null uses
+ *                           http for port 5985 and https otherwise. verify_tls never
+ *                           changes the scheme.
  *
  * @return array{ok:bool, host:string, port:int, scheme:string, url:string, verify_tls:bool, auth:string, error:string}
  */
-function wmi_winrm_endpoint_config(string $host, int $port = 5986, bool $verify_tls = true, string $auth = 'kerberos'): array {
-	return WmiToolkit::winrmEndpointConfig($host, $port, $verify_tls, $auth);
+function wmi_winrm_endpoint_config(string $host, int $port = 5986, bool $verify_tls = true, string $auth = 'kerberos', ?bool $use_ssl = null): array {
+	return WmiToolkit::winrmEndpointConfig($host, $port, $verify_tls, $auth, $use_ssl);
 }
 
 /**

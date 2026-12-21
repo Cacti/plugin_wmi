@@ -38,10 +38,14 @@ final class WmiToolkit {
 
 	/**
 	 * Builds a validated argv-only command descriptor for WMI / PowerShell
-	 * transport calls, delegating to core's cacti_plugin_process_command() when
-	 * available.
+	 * transport calls. When Cacti core provides cacti_plugin_process_command()
+	 * its answer is returned unchanged. Otherwise the binary must be an
+	 * absolute path to an existing, executable file and every argument must be
+	 * a scalar or stringable value without a NUL byte; nothing is resolved
+	 * through PATH. The plugin has no list of permitted transport binaries to
+	 * check the path against.
 	 *
-	 * @param string            $binary Executable path.
+	 * @param string            $binary Absolute path of the executable.
 	 * @param array<int, mixed> $args   Literal argument vector.
 	 *
 	 * @return array{ok:bool, binary:string, args:array<int, string>, error:string}
@@ -51,7 +55,7 @@ final class WmiToolkit {
 			return cacti_plugin_process_command($binary, $args);
 		}
 
-		if ($binary === '' || strpos($binary, "\0") !== false) {
+		if (!self::executableAbsolutePath($binary)) {
 			return ['ok' => false, 'binary' => '', 'args' => [], 'error' => 'invalid_binary'];
 		}
 
@@ -75,14 +79,23 @@ final class WmiToolkit {
 	}
 
 	/**
-	 * Strict sql_save() result check (false/null vs valid id).
+	 * Strict sql_save() result check: true or a positive row id is a saved row;
+	 * false, null, 0 and anything that is not a whole number is a failure.
 	 */
 	public static function sqlSaveOk(mixed $result): bool {
 		if (function_exists('cacti_sql_save_ok')) {
 			return cacti_sql_save_ok($result);
 		}
 
-		return $result !== false && $result !== null && is_numeric($result) && (int) $result >= 0;
+		if ($result === true) {
+			return true;
+		}
+
+		if (is_int($result)) {
+			return $result > 0;
+		}
+
+		return is_string($result) && preg_match('/^[0-9]+$/D', $result) === 1 && (int) $result > 0;
 	}
 
 	/**
@@ -126,14 +139,19 @@ final class WmiToolkit {
 	/**
 	 * Validates and builds a normalized WinRM endpoint configuration.
 	 *
-	 * @param string $host       Target hostname or IP address.
-	 * @param int    $port       TCP port (1..65535); 5986 enforces HTTPS.
-	 * @param bool   $verify_tls Whether TLS certificates are verified on HTTPS endpoints.
-	 * @param string $auth       Authentication mechanism: kerberos, ntlmv2, or basic.
+	 * The scheme never depends on $verify_tls: turning certificate checks off
+	 * keeps an HTTPS endpoint on HTTPS.
+	 *
+	 * @param string    $host       Target hostname or IP address.
+	 * @param int       $port       TCP port (1..65535); 5986 enforces HTTPS.
+	 * @param bool      $verify_tls Whether TLS certificates are verified on HTTPS endpoints.
+	 * @param string    $auth       Authentication mechanism: kerberos, ntlmv2, or basic.
+	 * @param bool|null $use_ssl    True for https, false for http (except on 5986); null
+	 *                              uses http for the WinRM HTTP port 5985 and https otherwise.
 	 *
 	 * @return array{ok:bool, host:string, port:int, scheme:string, url:string, verify_tls:bool, auth:string, error:string}
 	 */
-	public static function winrmEndpointConfig(string $host, int $port = 5986, bool $verify_tls = true, string $auth = 'kerberos'): array {
+	public static function winrmEndpointConfig(string $host, int $port = 5986, bool $verify_tls = true, string $auth = 'kerberos', ?bool $use_ssl = null): array {
 		$fail = static function (string $error): array {
 			return [
 				'ok'         => false,
@@ -172,13 +190,7 @@ final class WmiToolkit {
 			return $fail('invalid_auth');
 		}
 
-		if ($port === 5986) {
-			$scheme = 'https';
-		} elseif ($port === 5985) {
-			$scheme = 'http';
-		} else {
-			$scheme = $verify_tls ? 'https' : 'http';
-		}
+		$scheme = ($port === 5986 || ($use_ssl ?? $port !== 5985)) ? 'https' : 'http';
 
 		if ($norm_auth === 'basic' && $scheme !== 'https') {
 			return $fail('basic_requires_https');
@@ -280,6 +292,19 @@ final class WmiToolkit {
 		}
 
 		return $dir;
+	}
+
+	/**
+	 * Whether a path is absolute and names an existing, executable file.
+	 */
+	private static function executableAbsolutePath(string $path): bool {
+		if ($path === '' || strpos($path, "\0") !== false) {
+			return false;
+		}
+
+		$absolute = $path[0] === '/' || preg_match('#^[A-Za-z]:[\\\\/]#', $path) === 1;
+
+		return $absolute && is_file($path) && is_executable($path);
 	}
 
 	/**

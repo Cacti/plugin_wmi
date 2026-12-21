@@ -40,7 +40,7 @@ it('runs a healthy full-stack polling flow across core_compat and wmi_enhancemen
 		->and($endpoint_v6['ok'])->toBeTrue()
 		->and($endpoint_v6['url'])->toBe('https://[2001:db8::10]:5986/wsman');
 
-	$cmd = wmi_process_command('/usr/bin/pwsh', [
+	$cmd = wmi_process_command(PHP_BINARY, [
 		'-NoProfile',
 		'-NonInteractive',
 		'-Command',
@@ -73,7 +73,7 @@ it('surfaces -nan diagnostic alerts and blocks unsafe endpoints in a degraded fu
 	expect($bad_endpoint['ok'])->toBeFalse()
 		->and($bad_endpoint['error'])->toBe('basic_requires_https');
 
-	$bad_cmd = wmi_process_command('/usr/bin/pwsh', ["bad\0host"]);
+	$bad_cmd = wmi_process_command(PHP_BINARY, ["bad\0host"]);
 	expect($bad_cmd['ok'])->toBeFalse()
 		->and($bad_cmd['error'])->toBe('invalid_argument');
 
