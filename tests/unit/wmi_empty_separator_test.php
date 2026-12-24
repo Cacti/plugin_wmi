@@ -23,7 +23,7 @@ if (!function_exists('cacti_escapeshellarg')) {
 	}
 }
 
-require_once __DIR__ . '/../includes/linux_wmi.php';
+require_once dirname(__DIR__, 2) . '/includes/linux_wmi.php';
 
 /** A transport stub that records the request it received and returns canned rows built with a given separator. */
 class Wmi_Test_Recording_Transport implements Wmi_Transport {
@@ -47,45 +47,25 @@ class Wmi_Test_Recording_Transport implements Wmi_Transport {
 	}
 }
 
-describe('Linux_WMI empty separator handling', function () {
-	it('falls back to the default separator for both the transport request and result parsing when $separator is empty', function () {
-		$transport = new Wmi_Test_Recording_Transport('|+|');
+it('uses the same separator for the transport request and the returned rows', function (string $configured, string $expected) {
+	$transport = new Wmi_Test_Recording_Transport($expected);
+	$wmi       = new Linux_WMI('', $transport);
 
-		$w              = new Linux_WMI('', $transport);
-		$w->username    = 'u';
-		$w->password    = 'p';
-		$w->hostname    = 'host';
-		$w->command     = 'SELECT Name,State FROM Win32_Service';
-		$w->separator   = '';
+	$wmi->username  = 'u';
+	$wmi->password  = 'p';
+	$wmi->hostname  = 'host';
+	$wmi->command   = 'SELECT Name,State FROM Win32_Service';
+	$wmi->separator = $configured;
 
-		$results = $w->fetch();
+	$rows = $wmi->fetch();
 
-		expect($transport->seen)->not->toBeNull();
-		expect($transport->seen->separator)->toBe('|+|');
-		expect($results)->toBe([
+	expect($transport->seen?->separator)->toBe($expected)
+		->and($rows)->toBe([
 			['Win32_Service'],
 			['Name', 'State'],
 			['Spooler', 'Running'],
 		]);
-	});
-
-	it('uses a custom non-empty separator consistently for both the request and result parsing', function () {
-		$transport = new Wmi_Test_Recording_Transport('##');
-
-		$w              = new Linux_WMI('', $transport);
-		$w->username    = 'u';
-		$w->password    = 'p';
-		$w->hostname    = 'host';
-		$w->command     = 'SELECT Name,State FROM Win32_Service';
-		$w->separator   = '##';
-
-		$results = $w->fetch();
-
-		expect($transport->seen->separator)->toBe('##');
-		expect($results)->toBe([
-			['Win32_Service'],
-			['Name', 'State'],
-			['Spooler', 'Running'],
-		]);
-	});
-});
+})->with([
+	'empty separator falls back to the default' => ['', '|+|'],
+	'custom separator is preserved'              => ['##', '##'],
+]);
