@@ -35,10 +35,9 @@ it('accepts IPv6 addresses in compressed and expanded form', function (string $h
 	'mapped IPv4'       => '::ffff:192.0.2.1',
 ]);
 
-it('removes the brackets from a bracketed IPv6 address', function () {
-	expect(wmi_valid_host('[2001:db8::1]'))->toBe('2001:db8::1');
-	expect(wmi_valid_host('[::1]'))->toBe('::1');
-});
+it('removes the brackets from a bracketed IPv6 address', function (string $address): void {
+	expect(wmi_valid_host('[' . $address . ']'))->toBe($address);
+})->with(['2001:db8::1', '::1']);
 
 it('accepts short names, dotted names and names with any top level label', function (string $host) {
 	expect(wmi_valid_host($host))->toBe($host);
