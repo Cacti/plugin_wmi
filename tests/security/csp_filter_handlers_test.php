@@ -16,22 +16,16 @@
  * binding.
  */
 
-$filter_files = array('wmi_accounts.php', 'wmi_queries.php');
+dataset('WMI filter pages', ['wmi_accounts.php', 'wmi_queries.php']);
 
-foreach ($filter_files as $file) {
-	describe("csp filter handler migration in {$file}", function () use ($file) {
-		$source = plugin_test_read_source($file);
+it('keeps inline change handlers off the rows select', function (string $file): void {
+	expect(plugin_test_read_source($file))->not->toMatch('/<select\s+id=[\'"]rows[\'"][^>]*\sonChange\s*=/i');
+})->with('WMI filter pages');
 
-		it('has no inline onChange handler on the rows select', function () use ($source, $file) {
-			expect($source)->not->toMatch('/<select\s+id=[\'"]rows[\'"][^>]*\sonChange\s*=/i', "{$file} still has an inline onChange handler on the rows select");
-		});
+it('never calls applyFilter from an inline change handler', function (string $file): void {
+	expect(plugin_test_read_source($file))->not->toMatch('/onChange\s*=\s*[\'"]applyFilter\(/i');
+})->with('WMI filter pages');
 
-		it('has no inline applyFilter onChange handler anywhere', function () use ($source, $file) {
-			expect($source)->not->toMatch('/onChange\s*=\s*[\'"]applyFilter\(/i', "{$file} still contains an inline applyFilter onChange handler");
-		});
-
-		it('binds the rows select change event from the ready block', function () use ($source, $file) {
-			expect($source)->toMatch('/\$\(\s*[\'"]#rows[\'"]\s*\)\s*\.change\s*\(/', "{$file} does not bind #rows change() from the ready block");
-		});
-	});
-}
+it('binds the rows select change event from the ready block', function (string $file): void {
+	expect(plugin_test_read_source($file))->toMatch('/\$\(\s*[\'"]#rows[\'"]\s*\)\s*\.change\s*\(/');
+})->with('WMI filter pages');

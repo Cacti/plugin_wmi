@@ -38,15 +38,14 @@ function wmi_device_saved(array $save): array {
 	return [$result['wmi_account'], $result['wmi_account_host']];
 }
 
-it('binds the submitted account to the saved hostname for a WMI manager', function () {
-	$GLOBALS['__test_request'] = ['wmi_account' => '3'];
+it('saves the account selected by a WMI manager', function (string $account, string $binding): void {
+	$GLOBALS['__test_request'] = ['wmi_account' => $account];
 
-	expect(wmi_device_saved(['id' => 5, 'hostname' => 'winsrv2.example.com']))->toBe(['3', 'winsrv2.example.com']);
-
-	$GLOBALS['__test_request'] = ['wmi_account' => '0'];
-
-	expect(wmi_device_saved(['id' => 5, 'hostname' => 'winsrv2.example.com']))->toBe(['0', '']);
-});
+	expect(wmi_device_saved(['id' => 5, 'hostname' => 'winsrv2.example.com']))->toBe([$account, $binding]);
+})->with([
+	'assign an account' => ['3', 'winsrv2.example.com'],
+	'clear the account' => ['0', ''],
+]);
 
 it('ignores the submitted account from a user without the WMI Management realm', function (string $hostname, array $expected) {
 	$GLOBALS['__test_request']    = ['wmi_account' => '3'];
@@ -58,11 +57,13 @@ it('ignores the submitted account from a user without the WMI Management realm',
 	'new hostname drops the account'        => ['attacker.example.net', [0, '']],
 ]);
 
-it('keeps the bound account when the form has no account field and the hostname is unchanged', function () {
-	expect(wmi_device_saved(['id' => 5, 'hostname' => 'winsrv1.example.com']))->toBe([7, 'winsrv1.example.com']);
-	expect(wmi_device_saved(['id' => 5]))->toBe([7, 'winsrv1.example.com']);
-	expect(wmi_device_saved(['id' => 5, 'hostname' => 'other.example.com']))->toBe([0, '']);
-});
+it('checks the hostname binding when the form omits the account', function (array $save, array $expected): void {
+	expect(wmi_device_saved($save))->toBe($expected);
+})->with([
+	'unchanged hostname' => [['id' => 5, 'hostname' => 'winsrv1.example.com'], [7, 'winsrv1.example.com']],
+	'omitted hostname'   => [['id' => 5], [7, 'winsrv1.example.com']],
+	'changed hostname'   => [['id' => 5, 'hostname' => 'other.example.com'], [0, '']],
+]);
 
 it('does not confirm a hostname that was changed behind the save hook', function () {
 	// Bulk Change Device Options already moved the hostname; the binding did not follow.

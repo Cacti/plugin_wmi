@@ -20,17 +20,14 @@ if (!function_exists('form_start')) {
 
 require_once __DIR__ . '/../../setup.php';
 
-it('builds the confirmation form action with an id parameter', function () {
-	$GLOBALS['__test_request'] = array('action' => 'item_remove_wq_confirm', 'host_template_id' => '12');
+afterEach(function (): void {
+	$GLOBALS['__test_request'] = [];
+});
 
-	try {
-		wmi_device_template_top();
-		$action = '';
-	} catch (RuntimeException $e) {
-		$action = $e->getMessage();
-	} finally {
-		$GLOBALS['__test_request'] = array();
-	}
+it('builds the confirmation form action with an id parameter', function (): void {
+	$GLOBALS['__test_request'] = ['action' => 'item_remove_wq_confirm', 'host_template_id' => '12'];
 
-	expect($action)->toBe('host_templates.php?action=edit&id=12');
+	expect(fn () => wmi_device_template_top())->toThrow(function (RuntimeException $error): void {
+		expect($error->getMessage())->toBe('host_templates.php?action=edit&id=12');
+	});
 });

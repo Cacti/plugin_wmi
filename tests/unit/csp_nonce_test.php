@@ -38,12 +38,8 @@ beforeAll(function () {
 });
 
 test('csp nonce returns an empty string when CactiSecureHeaders is unavailable', function () {
-	if (class_exists('CactiSecureHeaders')) {
-		$this->markTestSkipped('CactiSecureHeaders is present in this runtime; the delegation path is covered by the isolated-process test.');
-	}
-
 	expect(plugin_wmi_csp_nonce())->toBe('');
-});
+})->skip(fn () => class_exists('CactiSecureHeaders'), 'CactiSecureHeaders is already loaded.');
 
 test('csp nonce helper is declared to return a string', function () {
 	$ref = new ReflectionFunction('plugin_wmi_csp_nonce');

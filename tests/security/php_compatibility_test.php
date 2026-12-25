@@ -22,146 +22,45 @@
  +-------------------------------------------------------------------------+
 */
 
-/*
- * Verify plugin source files do not use PHP 8.3+/8.4-only syntax.
- * This plugin's floor version is PHP 8.2, matching the shared CI test
- * matrix (php: ['8.2', '8.3', '8.4']).
- */
+// Discover new production files automatically and keep failures addressable by path.
+dataset('WMI production PHP files', function (): array {
+	$root  = dirname(__DIR__, 2);
+	$files = [];
 
-// Discovered recursively so new production PHP files are covered automatically.
-$pluginRoot = realpath(__DIR__ . '/../..');
+	$iterator = new RecursiveIteratorIterator(
+		new RecursiveDirectoryIterator($root, FilesystemIterator::SKIP_DOTS)
+	);
 
-if ($pluginRoot === false) {
-        throw new RuntimeException('Unable to resolve the plugin root directory');
-}
+	foreach ($iterator as $file) {
+		if ($file->getExtension() !== 'php') {
+			continue;
+		}
 
-$files = [];
+		$path = str_replace(DIRECTORY_SEPARATOR, '/', substr($file->getPathname(), strlen($root) + 1));
 
-$iterator = new RecursiveIteratorIterator(
-        new RecursiveDirectoryIterator($pluginRoot, FilesystemIterator::SKIP_DOTS)
-);
+		if (str_starts_with($path, 'tests/') || str_starts_with($path, 'vendor/') || str_starts_with($path, 'include/vendor/')) {
+			continue;
+		}
 
-foreach ($iterator as $file) {
-        if ($file->getExtension() !== 'php') {
-                continue;
-        }
+		$files[$path] = $path;
+	}
 
-        $relativeFile = ltrim(str_replace($pluginRoot, '', $file->getPathname()), DIRECTORY_SEPARATOR);
-        $relativeFile = str_replace(DIRECTORY_SEPARATOR, '/', $relativeFile);
+	ksort($files);
 
-        if (strpos($relativeFile, 'tests/') === 0 || strpos($relativeFile, 'vendor/') === 0 || strpos($relativeFile, 'include/vendor/') === 0) {
-                continue;
-        }
-
-        $files[] = $relativeFile;
-}
-
-sort($files);
-
-function plugin_test_read_source_file($relativeFile) {
-        $path = realpath(__DIR__ . '/../../' . $relativeFile);
-
-        if ($path === false) {
-                throw new RuntimeException("Unable to resolve required plugin source: {$relativeFile}");
-        }
-
-        $contents = file_get_contents($path);
-
-        if ($contents === false) {
-                throw new RuntimeException("Unable to read required plugin source: {$relativeFile}");
-        }
-
-        return $contents;
-}
-
-it('does not use asymmetric visibility (PHP 8.4)', function () use ($files) {
-        foreach ($files as $relativeFile) {
-                $contents = plugin_test_read_source_file($relativeFile);
-
-                expect(preg_match('/\bprivate\s*\(\s*set\s*\)|\bprotected\s*\(\s*set\s*\)/', $contents))->toBe(0,
-                        "{$relativeFile} uses asymmetric visibility which requires PHP 8.4"
-                );
-        }
+	return $files;
 });
 
-it('does not use the #[Override] attribute (PHP 8.3)', function () use ($files) {
-        foreach ($files as $relativeFile) {
-                $contents = plugin_test_read_source_file($relativeFile);
-
-                expect(preg_match('/#\[\s*\\\\?Override\s*\]/i', $contents))->toBe(0,
-                        "{$relativeFile} uses #[Override] which requires PHP 8.3"
-                );
-        }
-});
-
-it('does not use the #[Deprecated] attribute (PHP 8.4)', function () use ($files) {
-        foreach ($files as $relativeFile) {
-                $contents = plugin_test_read_source_file($relativeFile);
-
-                expect(preg_match('/#\[\s*\\\\?Deprecated\b/i', $contents))->toBe(0,
-                        "{$relativeFile} uses #[Deprecated] which requires PHP 8.4"
-                );
-        }
-});
-
-it('does not use json_validate() (PHP 8.3)', function () use ($files) {
-        foreach ($files as $relativeFile) {
-                $contents = plugin_test_read_source_file($relativeFile);
-
-                expect(preg_match('/\bjson_validate\s*\(/', $contents))->toBe(0,
-                        "{$relativeFile} uses json_validate() which requires PHP 8.3"
-                );
-        }
-});
-
-it('does not use array_find()/array_any()/array_all() (PHP 8.4)', function () use ($files) {
-        foreach ($files as $relativeFile) {
-                $contents = plugin_test_read_source_file($relativeFile);
-
-                expect(preg_match('/\barray_(find|any|all)\s*\(/', $contents))->toBe(0,
-                        "{$relativeFile} uses array_find()/array_any()/array_all() which requires PHP 8.4"
-                );
-        }
-});
-
-it('does not use typed class constants (PHP 8.3)', function () use ($files) {
-        foreach ($files as $relativeFile) {
-                $contents = plugin_test_read_source_file($relativeFile);
-
-                expect(preg_match('/\bconst\s+(?:\?\s*)?[A-Za-z_\\\\][A-Za-z0-9_\\\\]*(?:\s*\|\s*(?:\?\s*)?[A-Za-z_\\\\][A-Za-z0-9_\\\\]*)*\s+[A-Za-z_][A-Za-z0-9_]*\s*=/', $contents))->toBe(0,
-                        "{$relativeFile} uses a typed class constant which requires PHP 8.3"
-                );
-        }
-});
-
-it('does not use a dynamic class constant fetch (PHP 8.3)', function () use ($files) {
-        foreach ($files as $relativeFile) {
-                $contents = plugin_test_read_source_file($relativeFile);
-
-                expect(preg_match('/::\s*\{\s*\$/', $contents))->toBe(0,
-                        "{$relativeFile} uses a dynamic class constant fetch (Foo::" . '{$bar}' . ") which requires PHP 8.3"
-                );
-        }
-});
-
-it('does not use each() (removed in PHP 8.0)', function () use ($files) {
-        foreach ($files as $relativeFile) {
-                $contents = plugin_test_read_source_file($relativeFile);
-
-                // (?<![.>]) excludes jQuery-style calls like $.each(/.each(/->each( - not the removed global each().
-                expect(preg_match('/(?<![.>])\beach\s*\(/', $contents))->toBe(0,
-                        "{$relativeFile} uses each() which was removed in PHP 8.0"
-                );
-        }
-});
-
-it('does not use create_function() (removed in PHP 8.0)', function () use ($files) {
-        foreach ($files as $relativeFile) {
-                $contents = plugin_test_read_source_file($relativeFile);
-
-                expect(preg_match('/(?<![.>])\bcreate_function\s*\(/', $contents))->toBe(0,
-                        "{$relativeFile} uses create_function() which was removed in PHP 8.0"
-                );
-        }
-});
-
+it('avoids syntax and functions incompatible with PHP 8.2', function (string $file, string $pattern): void {
+	expect(plugin_test_read_source($file))->not->toMatch($pattern);
+})->with('WMI production PHP files')->with([
+	'asymmetric visibility (PHP 8.4)'          => '/\bprivate\s*\(\s*set\s*\)|\bprotected\s*\(\s*set\s*\)/',
+	'#[Override] attribute (PHP 8.3)'          => '/#\[\s*\\\\?Override\s*\]/i',
+	'#[Deprecated] attribute (PHP 8.4)'        => '/#\[\s*\\\\?Deprecated\b/i',
+	'json_validate() (PHP 8.3)'                => '/\bjson_validate\s*\(/',
+	'array_find, array_any, array_all (8.4)'   => '/\barray_(find|any|all)\s*\(/',
+	'typed class constants (PHP 8.3)'          => '/\bconst\s+(?:\?\s*)?[A-Za-z_\\\\][A-Za-z0-9_\\\\]*(?:\s*\|\s*(?:\?\s*)?[A-Za-z_\\\\][A-Za-z0-9_\\\\]*)*\s+[A-Za-z_][A-Za-z0-9_]*\s*=/',
+	'dynamic class constant fetch (PHP 8.3)'   => '/::\s*\{\s*\$/',
+	// Exclude jQuery and PHP method calls from the removed global function checks.
+	'each() (removed in PHP 8.0)'              => '/(?<![.>])\beach\s*\(/',
+	'create_function() (removed in PHP 8.0)'   => '/(?<![.>])\bcreate_function\s*\(/',
+]);
