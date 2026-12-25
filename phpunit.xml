@@ -18,8 +18,6 @@
             <directory suffix="_test.php">tests/unit</directory>
             <directory suffix="_test.php">tests/integration</directory>
             <directory suffix="_test.php">tests/e2e</directory>
-            <file>tests/test_tab_wrapper.php</file>
-            <file>tests/wmi_power_shell_transport_test.php</file>
         </testsuite>
     </testsuites>
 
@@ -31,9 +29,12 @@
     <source>
         <include>
             <file>setup.php</file>
+            <file>includes/Wmi/WmiToolkit.php</file>
+            <file>includes/core_compat.php</file>
             <file>includes/functions.php</file>
             <file>includes/linux_wmi.php</file>
             <file>includes/winrm.php</file>
+            <file>includes/wmi_enhancements.php</file>
         </include>
     </source>
 </phpunit>

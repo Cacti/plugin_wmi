@@ -23,7 +23,7 @@ describe('wmi tab page wrapper ordering', function () {
 
 	foreach ($pages as $relativeFile => $contentCalls) {
 		it("wraps the default action of {$relativeFile} with top_header() and bottom_footer()", function () use ($relativeFile, $contentCalls) {
-			$path = realpath(__DIR__ . '/../' . $relativeFile);
+			$path = realpath(dirname(__DIR__, 2) . '/' . $relativeFile);
 
 			if ($path === false) {
 				throw new RuntimeException("Unable to resolve path for {$relativeFile}");

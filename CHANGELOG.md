@@ -3,6 +3,8 @@
 --- develop ---
 
 * issue#79: Answer 403 instead of 500 for the script directory on Apache 2.4 without mod_access_compat
+* issue#84: Discover WMI tests by directory, including empty and custom separators, optional core helpers and standalone endpoint validation
+* issue#84: Add core-decoupling helpers (`includes/core_compat.php`, `includes/Wmi/WmiToolkit.php`) as groundwork; no page, poller or transport calls them yet. The WinRM endpoint scheme comes from the port or an explicit `use_ssl`, never from `verify_tls`, the transport command check requires an absolute executable path, and a `sql_save()` result of 0 is a failure
 
 --- 2.0.2 ---
 
