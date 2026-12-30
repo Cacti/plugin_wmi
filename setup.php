@@ -224,15 +224,45 @@ function plugin_wmi_upgrade(?int $php_version_id = null) {
 	plugin_wmi_migrate_settings();
 	wmi_prune_files();
 
-	// 2.0 binds bulk WMI account changes made by WMI managers.
-	api_plugin_register_hook('wmi', 'device_action_bottom', 'wmi_device_action_bottom', 'setup.php', true);
-	api_plugin_register_hook('wmi', 'device_remove', 'wmi_device_remove', 'setup.php', true);
-
-	// rows left by devices deleted before the device_remove hook existed
-	db_execute('DELETE c FROM host_wmi_cache AS c LEFT JOIN host AS h ON h.id = c.host_id WHERE h.id IS NULL');
-	db_execute('DELETE q FROM host_wmi_query AS q LEFT JOIN host AS h ON h.id = q.host_id WHERE h.id IS NULL');
+	wmi_upgrade_hooks();
 
 	return true;
+}
+
+/**
+ * Registers the hooks added since the first releases and drops the rows of
+ * devices deleted without them. The caller's name has to say install, upgrade
+ * or setup, or Cacti refuses the registration.
+ */
+function wmi_upgrade_hooks(): void {
+	$enabled = api_plugin_is_enabled('wmi');
+
+	// 2.0 binds bulk WMI account changes made by WMI managers.
+	api_plugin_register_hook('wmi', 'device_action_bottom', 'wmi_device_action_bottom', 'setup.php', $enabled);
+	api_plugin_register_hook('wmi', 'device_remove', 'wmi_device_remove', 'setup.php', $enabled);
+
+	db_execute('DELETE c FROM host_wmi_cache AS c LEFT JOIN host AS h ON h.id = c.host_id WHERE h.id IS NULL');
+	db_execute('DELETE q FROM host_wmi_query AS q LEFT JOIN host AS h ON h.id = q.host_id WHERE h.id IS NULL');
+}
+
+/**
+ * Cacti does not run plugin_wmi_upgrade() by itself when the files of an
+ * installed plugin change, so this is called from the config_arrays hook,
+ * which every release registered. Remote collectors get their hooks from the
+ * main poller.
+ */
+function wmi_check_upgrade(): void {
+	global $config;
+
+	if (($config['poller_id'] ?? 1) != 1) {
+		return;
+	}
+
+	$registered = db_fetch_cell_prepared('SELECT COUNT(*) FROM plugin_hooks WHERE name = ? AND hook = ?', ['wmi', 'device_remove']);
+
+	if ((string) $registered === '0') {
+		wmi_upgrade_hooks();
+	}
 }
 
 /**
@@ -357,6 +387,8 @@ function wmi_poller_bottom() {
 function wmi_config_arrays() {
 	global $user_auth_realms, $user_auth_realm_filenames, $menu;
 	global $input_types, $fields_data_query_edit, $wmi_frequencies;
+
+	wmi_check_upgrade();
 
 	if (!defined('DATA_INPUT_TYPE_WMI')) {
 		define('DATA_INPUT_TYPE_WMI', 7);

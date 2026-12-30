@@ -388,3 +388,9 @@ function wmi_test_load($path) {
 		}
 	}
 }
+
+if (!function_exists('api_plugin_is_enabled')) {
+	function api_plugin_is_enabled($plugin) {
+		return true;
+	}
+}

@@ -301,6 +301,23 @@ $out['down_cycle'] = ['state' => $poll_state()];
 db_execute_prepared('UPDATE host SET status = 3 WHERE id = ?', [HOST_A]);
 $out['recovered'] = $poller('-M') + ['state' => $poll_state()];
 
+// An install made before the device_remove hook existed: the next request
+// registers it and drops rows of deleted devices, keeping the others.
+$reset();
+$poller('-M');
+$rows = fn (int $host): int => (int) db_fetch_cell_prepared('SELECT COUNT(*) FROM host_wmi_cache WHERE host_id = ?', [$host])
+	+ (int) db_fetch_cell_prepared('SELECT COUNT(*) FROM host_wmi_query WHERE host_id = ?', [$host]);
+db_execute_prepared("INSERT INTO host_wmi_cache (host_id, wmi_query_id, field_name, field_value, wmi_index, present) VALUES (?, ?, 'Name', 'old', 'old', 1)", [HOST_C + 1, QUERY_SVC]);
+db_execute_prepared('INSERT INTO host_wmi_query (host_id, wmi_query_id) VALUES (?, ?)', [HOST_C + 1, QUERY_SVC]);
+db_execute_prepared('DELETE FROM plugin_hooks WHERE name = ? AND hook = ?', ['wmi', 'device_remove']);
+$live = $rows(HOST_A);
+exec($php . ' -r ' . escapeshellarg('require ' . var_export($root . '/include/cli_check.php', true) . ';') . ' 2>&1');
+$out['old_install'] = [
+	'hook'   => db_fetch_row_prepared('SELECT `function`, status FROM plugin_hooks WHERE name = ? AND hook = ?', ['wmi', 'device_remove']),
+	'orphan' => $rows(HOST_C + 1),
+	'live'   => [$live, $rows(HOST_A)],
+];
+
 // The plugin disabled in Plugin Management.
 $reset();
 db_execute_prepared('UPDATE plugin_config SET status = 0 WHERE directory = ?', ['wmi']);

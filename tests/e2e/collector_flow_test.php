@@ -248,6 +248,16 @@ describe('poller master and child against a real Cacti', function () {
 		expect($o['recovered']['state']['cache']['900001'])->toBe($polled);
 	});
 
+	it('gives an older install the device removal hook on the next request', function () {
+		$o = wmi_e2e_collector()['old_install'];
+
+		expect($o['hook']['function'] ?? '')->toBe('wmi_device_remove')
+			->and((int) ($o['hook']['status'] ?? 0))->toBe(1)
+			->and($o['orphan'])->toBe(0)
+			->and($o['live'][0])->toBeGreaterThan(0)
+			->and($o['live'][1])->toBe($o['live'][0]);
+	});
+
 	it('does nothing while the plugin is disabled', function () {
 		$o = wmi_e2e_collector()['plugin_disabled'];
 

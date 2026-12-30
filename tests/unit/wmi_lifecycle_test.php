@@ -132,3 +132,20 @@ it('registers the device removal hook and drops orphaned rows on upgrade', funct
 	expect($sql)->toContain('DELETE c FROM host_wmi_cache AS c')
 		->toContain('DELETE q FROM host_wmi_query AS q');
 });
+
+it('registers the missing hooks from config_arrays on the main poller only', function (int $poller_id, string $hooks, bool $registers) {
+	$GLOBALS['__test_registered_hooks'] = array();
+	$GLOBALS['__test_fetch_cell_map']   = array('FROM plugin_hooks' => $hooks);
+	$GLOBALS['config']['poller_id']     = $poller_id;
+
+	wmi_check_upgrade();
+
+	$GLOBALS['config']['poller_id']   = 1;
+	$GLOBALS['__test_fetch_cell_map'] = array();
+
+	expect(in_array('device_remove', array_column($GLOBALS['__test_registered_hooks'], 'hook'), true))->toBe($registers);
+})->with(array(
+	'older install'    => array(1, '0', true),
+	'up to date'       => array(1, '1', false),
+	'remote collector' => array(2, '0', false),
+));
