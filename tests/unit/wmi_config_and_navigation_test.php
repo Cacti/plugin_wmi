@@ -106,3 +106,10 @@ it('follows the Enable WMI Data Collection setting', function (array $row, int $
 	'checked'     => [array('value' => 'on'), 1],
 	'unchecked'   => [array('value' => ''), 0],
 ]);
+
+it('offers no Has Graphs filter and encodes the search text', function (string $page) {
+	$source = (string) file_get_contents(__DIR__ . '/../../' . $page);
+
+	expect($source)->not->toContain('has_graphs')
+		->toContain("encodeURIComponent($('#filter').val())");
+})->with(['wmi_accounts.php', 'wmi_queries.php']);

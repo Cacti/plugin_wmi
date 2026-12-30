@@ -374,9 +374,6 @@ function account_filter() {
 	?>
 						</select>
 					</td>
-                    <td>
-                        <input type='checkbox' id='has_graphs' <?php print(get_request_var('has_graphs') == 'true' ? 'checked' : ''); ?>>
-                    </td>
 					<td>
 						<input type='button' Value='<?php print __x('filter: use', 'Go', 'wmi'); ?>' id='refresh'>
 					</td>
@@ -390,7 +387,7 @@ function account_filter() {
 			<script type='text/javascript' <?php print plugin_wmi_csp_nonce(); ?>>
 
 			function applyFilter() {
-				strURL = 'wmi_accounts.php?filter='+$('#filter').val()+'&rows='+$('#rows').val()+'&page='+$('#page').val()+'&has_graphs='+$('#has_graphs').is(':checked')+'&header=false';
+				strURL = 'wmi_accounts.php?filter='+encodeURIComponent($('#filter').val())+'&rows='+$('#rows').val()+'&page='+$('#page').val()+'&header=false';
 				loadPageNoHeader(strURL);
 			}
 
@@ -405,10 +402,6 @@ function account_filter() {
 				});
 
 				$('#refresh').click(function() {
-					applyFilter();
-				});
-
-				$('#has_graphs').click(function() {
 					applyFilter();
 				});
 
