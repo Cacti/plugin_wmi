@@ -84,7 +84,16 @@ foreach (['dir' => 'script/wmi-script.php', 'root' => 'wmi_script.php'] as $labe
 		'pair'  => $script($file, ['127.0.0.1', (string) HOST_A, 'e2e-svc', 'query', 'State', 'C']),
 		'list'  => $script($file, ['127.0.0.1', (string) HOST_A, 'e2e-svc', 'index']),
 		'none'  => $script($file, ['127.0.0.1', (string) HOST_A, 'no-such-query', 'query', 'index']),
+		'get'   => $script($file, ['127.0.0.1', (string) HOST_A, 'e2e-svc', 'get', 'State', 'C']),
 	];
+
+	// The same value through Cacti's script server, which is how the poller asks for it.
+	$request = $root . '/plugins/wmi/' . $file . ' wmi_script 127.0.0.1 ' . HOST_A . ' e2e-svc get State C';
+	$lines   = [];
+
+	exec('printf ' . escapeshellarg('%s\nquit\n') . ' ' . escapeshellarg($request) . ' | ' . escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($root . '/script_server.php') . ' 2>/dev/null', $lines);
+
+	$out['script_' . $label]['server'] = (string) ($lines[1] ?? '');
 }
 
 // The device drops an instance, which is purged.

@@ -71,6 +71,8 @@ describe('cache refresh against a real Cacti', function () {
 		expect($o['pair'])->toContain('State!Stopped');
 		expect($o['list'])->toContain('B');
 		expect($o['none'])->toBe('');
+		expect($o['get'])->toBe('Stopped');
+		expect($o['server'])->toBe('Stopped');
 	})->with(['dir', 'root']);
 
 	it('purges an instance the device stopped returning and updates the rest', function () {

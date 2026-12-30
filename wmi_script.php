@@ -89,9 +89,9 @@ function wmi_script($hostname, $host_id, $wmiquery, $cmd = '', $arg1 = '', $arg2
 
 	if ($cmd == 'index') {
 		$results = $wmi->fetch();
-		$k       = $wmi->fetch_key_index('Name');
+		$k       = $wmi->fetch_key_index($wmi->indexkey);
 
-		if (isset($results[2])) {
+		if ($k !== false && isset($results[2])) {
 			array_shift($results);
 			array_shift($results);
 
