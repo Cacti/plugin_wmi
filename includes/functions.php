@@ -24,6 +24,11 @@
 
 require_once(__DIR__ . '/linux_wmi.php');
 
+// Lock keys of collectors not yet started lie above every process id.
+if (!defined('WMI_PLACEHOLDER_KEY')) {
+	define('WMI_PLACEHOLDER_KEY', 2000000000);
+}
+
 /**
  * Renders this plugin's tabbed navigation (Queries, Authentication) atop
  * wmi_queries.php/wmi_accounts.php, highlighting the currently active tab
@@ -35,6 +40,7 @@ require_once(__DIR__ . '/linux_wmi.php');
  * @global array $config Cacti global configuration array; used to build
  *                        each tab's link URL.
  */
+
 function display_tabs() {
 	global $config;
 
@@ -544,14 +550,36 @@ function run_store_wmi_query($host_id, $wmi_query_id, $transport = null, &$error
 
 			$parts = array_chunk($sql, 200);
 
+			$stored = true;
+
 			foreach ($parts as $part) {
-				db_execute('INSERT INTO host_wmi_cache
+				$stored = db_execute('INSERT INTO host_wmi_cache
 					(host_id, wmi_query_id, field_name, field_value, wmi_index, present, last_updated)
 					VALUES ' . implode(', ', $part) . '
 					ON DUPLICATE KEY UPDATE
 						field_value=VALUES(field_value),
 						last_updated=VALUES(last_updated),
 						present=1');
+
+				if (!$stored) {
+					break;
+				}
+			}
+
+			if (!$stored) {
+				// Keep what was cached; dropping the rows not written would
+				// remove values the device still reports.
+				db_execute_prepared('UPDATE host_wmi_cache
+					SET present = 1
+					WHERE host_id = ?
+					AND wmi_query_id = ?',
+					[$host_id, $wmi_query_id]);
+
+				$error = 'The results could not be stored';
+
+				cacti_log('WARNING: WMI Query[' . $wmi_query_id . '] for Device[' . $host_id . '] failed: ' . $error, false, 'WMI');
+
+				return false;
 			}
 
 			// Remove entries the device no longer returns
@@ -686,6 +714,40 @@ function wmi_row_index($row, $indexes, $primary_key) {
  */
 function wmi_purge_stale_processes($max_age = 3600) {
 	db_execute_prepared('DELETE FROM wmi_processes WHERE started < DATE_SUB(NOW(), INTERVAL ? SECOND)', [(int) $max_age]);
+
+	wmi_release_dead_collectors();
+}
+
+/**
+ * Deletes the lock rows of collectors that are gone: a started collector
+ * whose process no longer runs, and a placeholder that no collector took
+ * over within $max_start seconds. Where processes cannot be examined
+ * (no posix extension) a started collector's row stays until it is stale.
+ *
+ * @param int $max_start Seconds a collector has to take over its placeholder.
+ *
+ * @return void
+ */
+function wmi_release_dead_collectors($max_start = 300) {
+	$rows = db_fetch_assoc('SELECT pid, UNIX_TIMESTAMP(NOW()) - UNIX_TIMESTAMP(started) AS age FROM wmi_processes');
+
+	foreach ((array) $rows as $row) {
+		$pid = (int) $row['pid'];
+
+		if ($pid >= WMI_PLACEHOLDER_KEY) {
+			$gone = (int) $row['age'] > $max_start;
+		} elseif (function_exists('posix_getpgid')) {
+			// a process that has ended but was not collected yet shows state Z
+			$stat = @file_get_contents('/proc/' . $pid . '/stat');
+			$gone = posix_getpgid($pid) === false || ($stat !== false && preg_match('/\) [ZX] /', $stat) === 1);
+		} else {
+			$gone = false;
+		}
+
+		if ($gone) {
+			db_execute_prepared('DELETE FROM wmi_processes WHERE pid = ?', [$pid]);
+		}
+	}
 }
 
 /**
@@ -707,6 +769,8 @@ function wmi_collectors_running($seed, $began, $max_age = 3600) {
 
 		return 0;
 	}
+
+	wmi_release_dead_collectors();
 
 	return (int) db_fetch_cell_prepared('SELECT COUNT(*) FROM wmi_processes WHERE taskid = ?', [$seed]);
 }

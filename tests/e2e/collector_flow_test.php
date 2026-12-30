@@ -288,6 +288,24 @@ describe('poller master and child against a real Cacti', function () {
 		expect($o['help']['output'])->toContain('usage:');
 	});
 
+	it('keeps the cached rows when the database refuses the result', function () {
+		$o = wmi_e2e_collector()['refused'];
+
+		expect($o['result'])->toBeFalse();
+		expect($o['indexes'])->toBe(['A', 'B']);
+		expect($o['present0'])->toBe(0);
+	});
+
+	it('does not wait for a collector that was killed', function () use ($polled) {
+		$o = wmi_e2e_collector();
+
+		expect($o['killed_lock']['output'])->not->toContain('still running');
+		expect($o['killed_lock']['state']['cache']['900001'])->toBe($polled);
+		expect($o['killed_child']['status'])->toBe(0);
+		expect($o['killed_child']['output'])->toContain('All Processes Complete');
+		expect($o['killed_child']['state']['locks'])->toBe(0);
+	});
+
 	it('does not mark the queries of a healthy device due when another one is down', function () {
 		$o = wmi_e2e_collector()['down_cycle'];
 

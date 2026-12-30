@@ -237,11 +237,13 @@ function process_all_devices() {
 	if (sizeof($devices)) {
 		foreach ($devices as $device) {
 			while (true) {
+				wmi_release_dead_collectors();
+
 				$processes = db_fetch_cell('SELECT COUNT(*) FROM wmi_processes');
 
 				if ($processes < $concurrent_processes) {
 					// put a placeholder in place to prevent overloads on slow systems
-					$key = rand();
+					$key = random_int(WMI_PLACEHOLDER_KEY, 2147483647);
 
 					db_execute_prepared('INSERT INTO wmi_processes (pid, taskid, started) VALUES (?, ?, NOW())', [$key, $seed]);
 

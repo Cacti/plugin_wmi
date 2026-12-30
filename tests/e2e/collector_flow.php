@@ -101,6 +101,13 @@ wmi_e2e_answer(wmi_e2e_result('Win32_Service', $svc_header, [['A', 'Running'], [
 $out['dropped'] = refresh();
 $out['state_b'] = db_fetch_cell_prepared("SELECT field_value FROM host_wmi_cache WHERE host_id = ? AND wmi_query_id = ? AND field_name = 'State' AND wmi_index = 'B'", [HOST_A, QUERY_SVC]);
 
+// A result the database refuses leaves the cached rows as they were.
+db_execute("CREATE TRIGGER wmi_e2e_refuse BEFORE INSERT ON host_wmi_cache FOR EACH ROW
+	IF NEW.field_value = 'refuse' THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'refused'; END IF");
+wmi_e2e_answer(wmi_e2e_result('Win32_Service', $svc_header, [['A', 'refuse']]));
+$out['refused'] = refresh();
+db_execute('DROP TRIGGER wmi_e2e_refuse');
+
 // Failures keep the cached rows: a WMI fault, an empty 200 reply that is not
 // SOAP, and an HTTP error without a body. A successful empty enumeration is
 // authoritative and clears the cache.
@@ -273,6 +280,28 @@ db_execute_prepared('REPLACE INTO settings (name, value) VALUES (?, ?)', ['path_
 $out['after_dead_child_live'] = $poller('-M') + ['state' => $poll_state()];
 db_execute('UPDATE wmi_processes SET started = DATE_SUB(NOW(), INTERVAL 2 HOUR)');
 $out['after_dead_child_aged'] = $poller('-M') + ['state' => $poll_state()];
+
+// A lock left by a collector that was killed does not block the next run.
+$reset();
+db_execute_prepared('INSERT INTO wmi_processes (pid, taskid, started) VALUES (?, 1, NOW())', [(int) shell_exec('echo $$')]);
+$out['killed_lock'] = $poller('-M') + ['state' => $poll_state()];
+
+// Collectors killed while the master waits for them do not hold it up, also
+// when only one may run at a time.
+$reset();
+$killed = tempnam(sys_get_temp_dir(), 'wmik');
+file_put_contents($killed, "#!" . PHP_BINARY . "\n<?php\n"
+	. 'require ' . var_export($root . '/include/cli_check.php', true) . ";\n"
+	. "preg_match('/--seed=(\\d+) --key=(\\d+)/', implode(' ', \$_SERVER['argv']), \$m);\n"
+	. "db_execute_prepared('REPLACE INTO wmi_processes (pid, taskid) VALUES (?, ?)', [getmypid(), \$m[1]]);\n"
+	. "db_execute_prepared('DELETE FROM wmi_processes WHERE pid = ?', [\$m[2]]);\n"
+	. "posix_kill(getmypid(), 9);\n");
+chmod($killed, 0755);
+db_execute_prepared('REPLACE INTO settings (name, value) VALUES (?, ?)', ['path_php_binary', $killed]);
+db_execute_prepared('REPLACE INTO settings (name, value) VALUES (?, ?)', ['wmi_processes', '1']);
+$out['killed_child'] = $poller('-M', 40) + ['state' => $poll_state()];
+db_execute_prepared('REPLACE INTO settings (name, value) VALUES (?, ?)', ['path_php_binary', $GLOBALS['wmi_e2e']['saved']['path_php_binary'] ?: PHP_BINARY]);
+unlink($killed);
 
 // Devices that are down, disabled or without an enabled query are skipped,
 // and the cache of a down device is dropped.
