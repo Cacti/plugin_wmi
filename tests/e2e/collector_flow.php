@@ -296,7 +296,7 @@ file_put_contents($killed, "#!" . PHP_BINARY . "\n<?php\n"
 	. "db_execute_prepared('REPLACE INTO wmi_processes (pid, taskid) VALUES (?, ?)', [getmypid(), \$m[1]]);\n"
 	. "db_execute_prepared('DELETE FROM wmi_processes WHERE pid = ?', [\$m[2]]);\n"
 	. "posix_kill(getmypid(), 9);\n");
-chmod($killed, 0755);
+chmod($killed, 0700);
 db_execute_prepared('REPLACE INTO settings (name, value) VALUES (?, ?)', ['path_php_binary', $killed]);
 db_execute_prepared('REPLACE INTO settings (name, value) VALUES (?, ?)', ['wmi_processes', '1']);
 $out['killed_child'] = $poller('-M', 40) + ['state' => $poll_state()];
