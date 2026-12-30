@@ -286,6 +286,21 @@ $reset();
 db_execute_prepared('UPDATE wmi_wql_queries SET enabled = ? WHERE id >= ?', ['', QUERY_SVC]);
 $out['no_enabled_query'] = $poller('-M') + ['state' => $poll_state()];
 
+// One query of the template disabled.
+$reset();
+db_execute_prepared('UPDATE wmi_wql_queries SET enabled = ? WHERE id = ?', ['', QUERY_PRC]);
+$out['one_query_disabled'] = $poller('-M') + ['state' => $poll_state()];
+
+// A device that was down for one cycle is polled again as soon as it is back,
+// long before the query frequency has passed.
+$reset();
+$poller('-M');
+db_execute_prepared('UPDATE host SET status = 1 WHERE id = ?', [HOST_A]);
+$poller('-M');
+$out['down_cycle'] = ['state' => $poll_state()];
+db_execute_prepared('UPDATE host SET status = 3 WHERE id = ?', [HOST_A]);
+$out['recovered'] = $poller('-M') + ['state' => $poll_state()];
+
 // The plugin disabled in Plugin Management.
 $reset();
 db_execute_prepared('UPDATE plugin_config SET status = 0 WHERE directory = ?', ['wmi']);

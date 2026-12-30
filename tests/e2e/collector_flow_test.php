@@ -235,6 +235,19 @@ describe('poller master and child against a real Cacti', function () {
 		expect(wmi_e2e_collector()['no_enabled_query']['output'])->toContain('No Devices found this pass');
 	});
 
+	it('runs only the enabled queries of a device', function () use ($polled) {
+		$o = wmi_e2e_collector()['one_query_disabled'];
+
+		expect($o['state']['cache']['900001'])->toBe(['svc' => $polled['svc'], 'prc' => []]);
+	});
+
+	it('polls a recovered device again without waiting for the query frequency', function () use ($polled) {
+		$o = wmi_e2e_collector();
+
+		expect($o['down_cycle']['state']['cache']['900001'])->toBe(['svc' => [], 'prc' => []]);
+		expect($o['recovered']['state']['cache']['900001'])->toBe($polled);
+	});
+
 	it('does nothing while the plugin is disabled', function () {
 		$o = wmi_e2e_collector()['plugin_disabled'];
 

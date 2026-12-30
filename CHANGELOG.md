@@ -4,6 +4,7 @@
 
 * issue#88: Return the value from `script/wmi-script.php` so the script server passes it to the poller
 * issue#88: List the values of the query's primary key for the `index` command, not the column named `Name`
+* issue#88: Do not run disabled queries, and poll a device again as soon as it recovers from being down
 * issue#79: Answer 403 instead of 500 for the script directory on Apache 2.4 without mod_access_compat
 * issue#84: Discover WMI tests by directory, including empty and custom separators, optional core helpers and standalone endpoint validation
 * issue#84: Add core-decoupling helpers (`includes/core_compat.php`, `includes/Wmi/WmiToolkit.php`) as groundwork; no page, poller or transport calls them yet. The WinRM endpoint scheme comes from the port or an explicit `use_ssl`, never from `verify_tls`, the transport command check requires an absolute executable path, and a `sql_save()` result of 0 is a failure

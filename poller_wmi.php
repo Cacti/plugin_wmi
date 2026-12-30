@@ -212,6 +212,14 @@ function process_all_devices() {
 			OR host.status=1
 		)");
 
+	// Their queries are due again as soon as they are back, as the cache is empty
+	db_execute("UPDATE host_wmi_query AS hwq
+		INNER JOIN host AS h
+		ON h.id = hwq.host_id
+		SET hwq.last_started = '0000-00-00 00:00:00'
+		WHERE h.disabled = 'on'
+		OR h.status = 1");
+
 	$concurrent_processes = read_config_option('wmi_processes');
 
 	if (empty($concurrent_processes)) {
@@ -388,6 +396,7 @@ function process_device($host_id) {
 		ON wwq.id = htwq.wmi_query_id
 		WHERE (UNIX_TIMESTAMP(NOW()) >= UNIX_TIMESTAMP(last_started)+frequency OR last_started IS NULL)
 		AND h.id = ?
+		AND wwq.enabled = \'on\'
 		AND wmi_account > 0',
 		[$host_id]);
 
