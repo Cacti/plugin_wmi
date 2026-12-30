@@ -295,9 +295,11 @@ $out['one_query_disabled'] = $poller('-M') + ['state' => $poll_state()];
 // long before the query frequency has passed.
 $reset();
 $poller('-M');
+$healthy = fn (): array => db_fetch_assoc_prepared('SELECT wmi_query_id, last_runtime, last_started FROM host_wmi_query WHERE host_id = ? ORDER BY wmi_query_id', [HOST_B]);
+$healthy_before = $healthy();
 db_execute_prepared('UPDATE host SET status = 1 WHERE id = ?', [HOST_A]);
 $poller('-M');
-$out['down_cycle'] = ['state' => $poll_state()];
+$out['down_cycle'] = ['state' => $poll_state(), 'healthy_before' => $healthy_before, 'healthy_after' => $healthy()];
 db_execute_prepared('UPDATE host SET status = 3 WHERE id = ?', [HOST_A]);
 $out['recovered'] = $poller('-M') + ['state' => $poll_state()];
 

@@ -287,4 +287,11 @@ describe('poller master and child against a real Cacti', function () {
 		expect($o['version']['output'])->toContain('Device WMI Poller Process, Version');
 		expect($o['help']['output'])->toContain('usage:');
 	});
+
+	it('does not mark the queries of a healthy device due when another one is down', function () {
+		$o = wmi_e2e_collector()['down_cycle'];
+
+		expect($o['healthy_before'])->toHaveCount(2)
+			->and($o['healthy_after'])->toBe($o['healthy_before']);
+	});
 });

@@ -84,6 +84,27 @@ it('no longer adds a wmic client path to the path tab', function () {
 });
 
 /**
+ * A fake WinRM listener answering one result, and the settings that reach it.
+ *
+ * @param array<int, string>             $header
+ * @param array<int, array<int, string>> $rows
+ *
+ * @return array{0: array<string, mixed>, 1: array<string, string>}
+ */
+function wmi_ss_server(string $class, array $header, array $rows): array {
+	$server = wmi_fake_winrm_start('basic', 'svc', 'pw');
+
+	wmi_fake_winrm_answers($server['dir'], [], ['class' => $class, 'header' => $header, 'rows' => $rows]);
+
+	return array($server, array(
+		'wmi_winrm_ssl'    => 'on',
+		'wmi_winrm_port'   => (string) $server['port'],
+		'wmi_winrm_auth'   => 'Basic',
+		'wmi_winrm_cafile' => $server['ca'],
+	));
+}
+
+/**
  * Run the script-server function against the fake WinRM listener.
  *
  * @param array<string, string> $config
@@ -119,18 +140,9 @@ function wmi_ss_run(array $config, string $command, string $arg1, string $arg2, 
 }
 
 it('runs the script-server query over WinRM HTTPS with the configured settings', function () {
-	$server = wmi_fake_winrm_start('basic', 'svc', 'pw');
+	[$server, $config] = wmi_ss_server('Win32_Service', ['Name', 'State'], [['Spooler', 'Running'], ['Dhcp', 'Stopped']]);
 
 	try {
-		wmi_fake_winrm_answers($server['dir'], [], ['class' => 'Win32_Service', 'header' => ['Name', 'State'], 'rows' => [['Spooler', 'Running'], ['Dhcp', 'Stopped']]]);
-
-		$config = array(
-			'wmi_winrm_ssl'    => 'on',
-			'wmi_winrm_port'   => (string) $server['port'],
-			'wmi_winrm_auth'   => 'Basic',
-			'wmi_winrm_cafile' => $server['ca'],
-		);
-
 		expect(wmi_ss_run($config, 'get', 'State', 'Spooler'))->toContain('Running');
 		expect($GLOBALS['__test_wmi_ss'])->toBe(array('printed' => '', 'returned' => 'Running'));
 		expect(wmi_ss_run($config, 'query', 'index', ''))->toContain('Spooler!Spooler');
@@ -157,18 +169,9 @@ it('collects nothing when WinRM over HTTPS is turned off on a Linux server', fun
 });
 
 it('lists the values of the primary key for index, whatever it is called', function () {
-	$server = wmi_fake_winrm_start('basic', 'svc', 'pw');
+	[$server, $config] = wmi_ss_server('Win32_LogicalDisk', ['FreeSpace', 'DeviceID'], [['111', 'C:'], ['222', 'D:']]);
 
 	try {
-		wmi_fake_winrm_answers($server['dir'], [], ['class' => 'Win32_LogicalDisk', 'header' => ['FreeSpace', 'DeviceID'], 'rows' => [['111', 'C:'], ['222', 'D:']]]);
-
-		$config = array(
-			'wmi_winrm_ssl'    => 'on',
-			'wmi_winrm_port'   => (string) $server['port'],
-			'wmi_winrm_auth'   => 'Basic',
-			'wmi_winrm_cafile' => $server['ca'],
-		);
-
 		expect(wmi_ss_run($config, 'index', '', '', '127.0.0.1', 'DeviceID'))->toBe("C:\nD:\n");
 		expect(wmi_ss_run($config, 'index', '', '', '127.0.0.1', 'Missing'))->toBe('');
 	} finally {
@@ -178,6 +181,7 @@ it('lists the values of the primary key for index, whatever it is called', funct
 
 it('lists index keys from the configured primary key in both script entry points', function (string $script) {
 	expect((string) file_get_contents(WMI_SS_PLUGIN . '/' . $script))
-		->toContain('$wmi->fetch_key_index($wmi->indexkey)')
-		->toContain('return $wmi->fetch_value($arg1, $arg2);');
+		->toContain($script === 'wmi_script.php'
+			? "require_once(__DIR__ . '/script/wmi-script.php');"
+			: '$wmi->fetch_key_index($wmi->indexkey)');
 })->with(['wmi_script.php', 'script/wmi-script.php']);

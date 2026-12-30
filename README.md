@@ -635,7 +635,7 @@ Server query for Exchange mail stores.  Nothing in the plugin copies or
 imports it.  Its `arg_prepend` names a WMI query called `exchangemessages`, so
 a query with that name must exist.  Its `script_path` is
 `|path_cacti|/plugins/wmi/script/wmi-script.php`, which exists in the plugin.
-The plugin root also has `wmi_script.php`, a near-identical script-server
+The plugin root also has `wmi_script.php`, which loads the same script-server
 entry point that runs a named saved WMI query from the script server or the
 command line.  The two functions that generate such XML from a saved query,
 `plugin_wmi_create_dataquery_xml()` and `plugin_wmi_create_resource_xml()`, are
