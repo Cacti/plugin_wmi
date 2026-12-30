@@ -74,6 +74,31 @@ it('purges cache rows the device stopped returning after a successful refresh', 
 	expect($statements[2])->toContain('DELETE FROM host_wmi_cache WHERE present = 0');
 });
 
+it('stops and keeps the cached rows when the new ones cannot be stored', function () {
+	$rows = array('Win32_Service', 'Name|+|State');
+
+	// more than one batch of 200 values
+	for ($i = 0; $i < 150; $i++) {
+		$rows[] = 'svc' . $i . '|+|Running';
+	}
+
+	$GLOBALS['__test_db_execute_fail'] = 'INSERT INTO host_wmi_cache';
+	$error = null;
+
+	ob_start();
+	$ok = run_store_wmi_query(5, 9, new Wmi_Test_Canned_Transport($rows), $error);
+	ob_end_clean();
+
+	$GLOBALS['__test_db_execute_fail'] = '';
+
+	$statements = wmi_test_cache_statements();
+
+	expect($ok)->toBeFalse();
+	expect($error)->toBe('The results could not be stored');
+	expect($statements)->toHaveCount(3);
+	expect($statements[2])->toContain('UPDATE host_wmi_cache SET present = 1');
+});
+
 it('leaves the cache untouched when the query fails', function () {
 	$t = new Wmi_Test_Canned_Transport(false, 'ERROR: no route');
 

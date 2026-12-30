@@ -732,7 +732,8 @@ function wmi_release_dead_collectors($max_start = 300) {
 	$rows = db_fetch_assoc('SELECT pid, UNIX_TIMESTAMP(NOW()) - UNIX_TIMESTAMP(started) AS age FROM wmi_processes');
 
 	foreach ((array) $rows as $row) {
-		$pid = (int) $row['pid'];
+		$pid  = (int) $row['pid'];
+		$gone = false;
 
 		if ($pid >= WMI_PLACEHOLDER_KEY) {
 			$gone = (int) $row['age'] > $max_start;
@@ -740,8 +741,6 @@ function wmi_release_dead_collectors($max_start = 300) {
 			// a process that has ended but was not collected yet shows state Z
 			$stat = @file_get_contents('/proc/' . $pid . '/stat');
 			$gone = posix_getpgid($pid) === false || ($stat !== false && preg_match('/\) [ZX] /', $stat) === 1);
-		} else {
-			$gone = false;
 		}
 
 		if ($gone) {

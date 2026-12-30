@@ -77,7 +77,9 @@ $GLOBALS['__test_db_calls'] = array();
 if (!function_exists('db_execute')) {
 	function db_execute($sql, $log = true, $db_conn = false, $timeout = 0) {
 		$GLOBALS['__test_db_calls'][] = array('fn' => 'db_execute', 'sql' => $sql, 'params' => array());
-		return true;
+		$fail = $GLOBALS['__test_db_execute_fail'] ?? '';
+
+		return $fail === '' || strpos($sql, $fail) === false;
 	}
 }
 
