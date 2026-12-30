@@ -301,6 +301,18 @@ $out['down_cycle'] = ['state' => $poll_state()];
 db_execute_prepared('UPDATE host SET status = 3 WHERE id = ?', [HOST_A]);
 $out['recovered'] = $poller('-M') + ['state' => $poll_state()];
 
+// Every device down or disabled at once: nothing is launched, yet each one is
+// cleared and due again, and the time of its last poll stays.
+$last_polls = fn (): array => db_fetch_assoc_prepared('SELECT host_id, wmi_query_id, last_started FROM host_wmi_query WHERE host_id >= ? ORDER BY host_id, wmi_query_id', [HOST_A]);
+$reset();
+$poller('-M');
+$before = $last_polls();
+db_execute_prepared('UPDATE host SET status = 1 WHERE id IN (?, ?)', [HOST_A, HOST_C]);
+db_execute_prepared('UPDATE host SET disabled = ? WHERE id = ?', ['on', HOST_B]);
+$out['all_down'] = $poller('-M') + ['state' => $poll_state(), 'before' => $before, 'after' => $last_polls()];
+db_execute_prepared('UPDATE host SET status = 3, disabled = ? WHERE id >= ?', ['', HOST_A]);
+$out['all_back'] = $poller('-M') + ['state' => $poll_state()];
+
 // An install made before the device_remove hook existed: the next request
 // registers it and drops rows of deleted devices, keeping the others.
 $reset();

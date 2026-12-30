@@ -248,6 +248,18 @@ describe('poller master and child against a real Cacti', function () {
 		expect($o['recovered']['state']['cache']['900001'])->toBe($polled);
 	});
 
+	it('clears every device that is down or disabled and keeps the time of its last poll', function () use ($polled) {
+		$o = wmi_e2e_collector();
+
+		foreach ($o['all_down']['state']['cache'] as $cache) {
+			expect($cache)->toBe(['svc' => [], 'prc' => []]);
+		}
+
+		expect($o['all_down']['before'])->not->toBeEmpty()
+			->and($o['all_down']['after'])->toBe($o['all_down']['before']);
+		expect($o['all_back']['state']['cache']['900001'])->toBe($polled);
+	});
+
 	it('gives an older install the device removal hook on the next request', function () {
 		$o = wmi_e2e_collector()['old_install'];
 

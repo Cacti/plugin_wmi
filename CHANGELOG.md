@@ -4,7 +4,7 @@
 
 * issue#88: Return the value from `script/wmi-script.php` so the script server passes it to the poller
 * issue#88: List the values of the query's primary key for the `index` command, not the column named `Name`
-* issue#88: Do not run disabled queries, and poll a device again as soon as it recovers from being down
+* issue#88: Do not run disabled queries, and poll a device again as soon as it recovers from being down, keeping the Last Poll time while it is down
 * issue#88: Honour the Enable WMI Data Collection setting
 * issue#88: Remove the cached values and query history of deleted devices; an installed plugin registers the hook on the next request, without a manual step
 * issue#88: Remove the Has Graphs checkbox, which filtered nothing, and encode the search text on the Accounts and Queries pages
