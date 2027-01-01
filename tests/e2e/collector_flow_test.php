@@ -71,6 +71,8 @@ describe('cache refresh against a real Cacti', function () {
 		expect($o['pair'])->toContain('State!Stopped');
 		expect($o['list'])->toContain('B');
 		expect($o['none'])->toBe('');
+		expect($o['get'])->toBe('Stopped');
+		expect($o['server'])->toBe('Stopped');
 	})->with(['dir', 'root']);
 
 	it('purges an instance the device stopped returning and updates the rest', function () {
@@ -233,6 +235,41 @@ describe('poller master and child against a real Cacti', function () {
 		expect(wmi_e2e_collector()['no_enabled_query']['output'])->toContain('No Devices found this pass');
 	});
 
+	it('runs only the enabled queries of a device', function () use ($polled) {
+		$o = wmi_e2e_collector()['one_query_disabled'];
+
+		expect($o['state']['cache']['900001'])->toBe(['svc' => $polled['svc'], 'prc' => []]);
+	});
+
+	it('polls a recovered device again without waiting for the query frequency', function () use ($polled) {
+		$o = wmi_e2e_collector();
+
+		expect($o['down_cycle']['state']['cache']['900001'])->toBe(['svc' => [], 'prc' => []]);
+		expect($o['recovered']['state']['cache']['900001'])->toBe($polled);
+	});
+
+	it('clears every device that is down or disabled and keeps the time of its last poll', function () use ($polled) {
+		$o = wmi_e2e_collector();
+
+		foreach ($o['all_down']['state']['cache'] as $cache) {
+			expect($cache)->toBe(['svc' => [], 'prc' => []]);
+		}
+
+		expect($o['all_down']['before'])->not->toBeEmpty()
+			->and($o['all_down']['after'])->toBe($o['all_down']['before']);
+		expect($o['all_back']['state']['cache']['900001'])->toBe($polled);
+	});
+
+	it('gives an older install the device removal hook on the next request', function () {
+		$o = wmi_e2e_collector()['old_install'];
+
+		expect($o['hook']['function'] ?? '')->toBe('wmi_device_remove')
+			->and((int) ($o['hook']['status'] ?? 0))->toBe(1)
+			->and($o['orphan'])->toBe(0)
+			->and($o['live'][0])->toBeGreaterThan(0)
+			->and($o['live'][1])->toBe($o['live'][0]);
+	});
+
 	it('does nothing while the plugin is disabled', function () {
 		$o = wmi_e2e_collector()['plugin_disabled'];
 
@@ -249,5 +286,30 @@ describe('poller master and child against a real Cacti', function () {
 		expect($o['bad_parameter']['output'])->toContain('Invalid Parameter --bogus');
 		expect($o['version']['output'])->toContain('Device WMI Poller Process, Version');
 		expect($o['help']['output'])->toContain('usage:');
+	});
+
+	it('keeps the cached rows when the database refuses the result', function () {
+		$o = wmi_e2e_collector()['refused'];
+
+		expect($o['result'])->toBeFalse();
+		expect($o['indexes'])->toBe(['A', 'B']);
+		expect($o['present0'])->toBe(0);
+	});
+
+	it('does not wait for a collector that was killed', function () use ($polled) {
+		$o = wmi_e2e_collector();
+
+		expect($o['killed_lock']['output'])->not->toContain('still running');
+		expect($o['killed_lock']['state']['cache']['900001'])->toBe($polled);
+		expect($o['killed_child']['status'])->toBe(0);
+		expect($o['killed_child']['output'])->toContain('All Processes Complete');
+		expect($o['killed_child']['state']['locks'])->toBe(0);
+	});
+
+	it('does not mark the queries of a healthy device due when another one is down', function () {
+		$o = wmi_e2e_collector()['down_cycle'];
+
+		expect($o['healthy_before'])->toHaveCount(2)
+			->and($o['healthy_after'])->toBe($o['healthy_before']);
 	});
 });

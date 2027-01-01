@@ -37,7 +37,8 @@ if (!isset($called_by_script_server)) {
  * Script-server/CLI entry point that runs a named saved WMI query against
  * a remote host (via the Linux_WMI client: WinRM over HTTPS on Linux,
  * PowerShell/CIM on Windows) and either lists its index keys, prints an indexed
- * key/value pair, or prints a single fetched value, depending on $cmd.
+ * key/value pair, or returns a single fetched value, depending on $cmd. The
+ * value is returned because the script server discards printed output.
  * Called by Cacti's script server (or directly from the CLI) when a Data
  * Input Method configured to use this script is polled.
  *
@@ -49,16 +50,18 @@ if (!isset($called_by_script_server)) {
  *                         to run.
  * @param string $cmd      The sub-command to perform: 'index' (list index
  *                         keys), 'query' (print an index or a key/value
- *                         pair), or 'get' (print a single value);
+ *                         pair), or 'get' (return a single value);
  *                         defaults to ''.
  * @param string $arg1     For 'query'/'get', the index value (or
  *                         'index'); defaults to ''.
  * @param string $arg2     For 'query'/'get', the field name to fetch;
  *                         defaults to ''.
  *
- * @return string|void Returns '' when the named query does not exist;
- *                     otherwise prints output directly and returns no
- *                     explicit value.
+ * @return string|false|void For $cmd 'get', returns the fetched value,
+ *                           or false when the key/index pair is not found;
+ *                           for 'index'/'query', prints output directly and
+ *                           returns no explicit value; returns '' when the
+ *                           named query does not exist.
  *
  * @global array $config Cacti global configuration array; used to load
  *                       linux_wmi.php.
@@ -83,9 +86,9 @@ function wmi_script($hostname, $host_id, $wmiquery, $cmd = '', $arg1 = '', $arg2
 
 	if ($cmd == 'index') {
 		$results = $wmi->fetch();
-		$k       = $wmi->fetch_key_index('Name');
+		$k       = $wmi->fetch_key_index($wmi->indexkey);
 
-		if (isset($results[2])) {
+		if ($k !== false && isset($results[2])) {
 			array_shift($results);
 			array_shift($results);
 
@@ -103,6 +106,7 @@ function wmi_script($hostname, $host_id, $wmiquery, $cmd = '', $arg1 = '', $arg2
 		}
 	} elseif ($cmd == 'get') {
 		$results = $wmi->fetch();
-		print $wmi->fetch_value($arg1, $arg2);
+
+		return $wmi->fetch_value($arg1, $arg2);
 	}
 }

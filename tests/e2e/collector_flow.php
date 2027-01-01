@@ -84,13 +84,29 @@ foreach (['dir' => 'script/wmi-script.php', 'root' => 'wmi_script.php'] as $labe
 		'pair'  => $script($file, ['127.0.0.1', (string) HOST_A, 'e2e-svc', 'query', 'State', 'C']),
 		'list'  => $script($file, ['127.0.0.1', (string) HOST_A, 'e2e-svc', 'index']),
 		'none'  => $script($file, ['127.0.0.1', (string) HOST_A, 'no-such-query', 'query', 'index']),
+		'get'   => $script($file, ['127.0.0.1', (string) HOST_A, 'e2e-svc', 'get', 'State', 'C']),
 	];
+
+	// The same value through Cacti's script server, which is how the poller asks for it.
+	$request = $root . '/plugins/wmi/' . $file . ' wmi_script 127.0.0.1 ' . HOST_A . ' e2e-svc get State C';
+	$lines   = [];
+
+	exec('printf ' . escapeshellarg('%s\nquit\n') . ' ' . escapeshellarg($request) . ' | ' . escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($root . '/script_server.php') . ' 2>/dev/null', $lines);
+
+	$out['script_' . $label]['server'] = (string) ($lines[1] ?? '');
 }
 
 // The device drops an instance, which is purged.
 wmi_e2e_answer(wmi_e2e_result('Win32_Service', $svc_header, [['A', 'Running'], ['B', 'Stopped']]));
 $out['dropped'] = refresh();
 $out['state_b'] = db_fetch_cell_prepared("SELECT field_value FROM host_wmi_cache WHERE host_id = ? AND wmi_query_id = ? AND field_name = 'State' AND wmi_index = 'B'", [HOST_A, QUERY_SVC]);
+
+// A result the database refuses leaves the cached rows as they were.
+db_execute("CREATE TRIGGER wmi_e2e_refuse BEFORE INSERT ON host_wmi_cache FOR EACH ROW
+	IF NEW.field_value = 'refuse' THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'refused'; END IF");
+wmi_e2e_answer(wmi_e2e_result('Win32_Service', $svc_header, [['A', 'refuse']]));
+$out['refused'] = refresh();
+db_execute('DROP TRIGGER wmi_e2e_refuse');
 
 // Failures keep the cached rows: a WMI fault, an empty 200 reply that is not
 // SOAP, and an HTTP error without a body. A successful empty enumeration is
@@ -265,6 +281,28 @@ $out['after_dead_child_live'] = $poller('-M') + ['state' => $poll_state()];
 db_execute('UPDATE wmi_processes SET started = DATE_SUB(NOW(), INTERVAL 2 HOUR)');
 $out['after_dead_child_aged'] = $poller('-M') + ['state' => $poll_state()];
 
+// A lock left by a collector that was killed does not block the next run.
+$reset();
+db_execute_prepared('INSERT INTO wmi_processes (pid, taskid, started) VALUES (?, 1, NOW())', [(int) shell_exec('echo $$')]);
+$out['killed_lock'] = $poller('-M') + ['state' => $poll_state()];
+
+// Collectors killed while the master waits for them do not hold it up, also
+// when only one may run at a time.
+$reset();
+$killed = tempnam(sys_get_temp_dir(), 'wmik');
+file_put_contents($killed, "#!" . PHP_BINARY . "\n<?php\n"
+	. 'require ' . var_export($root . '/include/cli_check.php', true) . ";\n"
+	. "preg_match('/--seed=(\\d+) --key=(\\d+)/', implode(' ', \$_SERVER['argv']), \$m);\n"
+	. "db_execute_prepared('REPLACE INTO wmi_processes (pid, taskid) VALUES (?, ?)', [getmypid(), \$m[1]]);\n"
+	. "db_execute_prepared('DELETE FROM wmi_processes WHERE pid = ?', [\$m[2]]);\n"
+	. "posix_kill(getmypid(), 9);\n");
+chmod($killed, 0700);
+db_execute_prepared('REPLACE INTO settings (name, value) VALUES (?, ?)', ['path_php_binary', $killed]);
+db_execute_prepared('REPLACE INTO settings (name, value) VALUES (?, ?)', ['wmi_processes', '1']);
+$out['killed_child'] = $poller('-M', 40) + ['state' => $poll_state()];
+db_execute_prepared('REPLACE INTO settings (name, value) VALUES (?, ?)', ['path_php_binary', $GLOBALS['wmi_e2e']['saved']['path_php_binary'] ?: PHP_BINARY]);
+unlink($killed);
+
 // Devices that are down, disabled or without an enabled query are skipped,
 // and the cache of a down device is dropped.
 $reset();
@@ -276,6 +314,52 @@ $out['skipped_hosts'] = $poller('-M') + ['state' => $poll_state()];
 $reset();
 db_execute_prepared('UPDATE wmi_wql_queries SET enabled = ? WHERE id >= ?', ['', QUERY_SVC]);
 $out['no_enabled_query'] = $poller('-M') + ['state' => $poll_state()];
+
+// One query of the template disabled.
+$reset();
+db_execute_prepared('UPDATE wmi_wql_queries SET enabled = ? WHERE id = ?', ['', QUERY_PRC]);
+$out['one_query_disabled'] = $poller('-M') + ['state' => $poll_state()];
+
+// A device that was down for one cycle is polled again as soon as it is back,
+// long before the query frequency has passed.
+$reset();
+$poller('-M');
+$healthy = fn (): array => db_fetch_assoc_prepared('SELECT wmi_query_id, last_runtime, last_started FROM host_wmi_query WHERE host_id = ? ORDER BY wmi_query_id', [HOST_B]);
+$healthy_before = $healthy();
+db_execute_prepared('UPDATE host SET status = 1 WHERE id = ?', [HOST_A]);
+$poller('-M');
+$out['down_cycle'] = ['state' => $poll_state(), 'healthy_before' => $healthy_before, 'healthy_after' => $healthy()];
+db_execute_prepared('UPDATE host SET status = 3 WHERE id = ?', [HOST_A]);
+$out['recovered'] = $poller('-M') + ['state' => $poll_state()];
+
+// Every device down or disabled at once: nothing is launched, yet each one is
+// cleared and due again, and the time of its last poll stays.
+$last_polls = fn (): array => db_fetch_assoc_prepared('SELECT host_id, wmi_query_id, last_started FROM host_wmi_query WHERE host_id >= ? ORDER BY host_id, wmi_query_id', [HOST_A]);
+$reset();
+$poller('-M');
+$before = $last_polls();
+db_execute_prepared('UPDATE host SET status = 1 WHERE id IN (?, ?)', [HOST_A, HOST_C]);
+db_execute_prepared('UPDATE host SET disabled = ? WHERE id = ?', ['on', HOST_B]);
+$out['all_down'] = $poller('-M') + ['state' => $poll_state(), 'before' => $before, 'after' => $last_polls()];
+db_execute_prepared('UPDATE host SET status = 3, disabled = ? WHERE id >= ?', ['', HOST_A]);
+$out['all_back'] = $poller('-M') + ['state' => $poll_state()];
+
+// An install made before the device_remove hook existed: the next request
+// registers it and drops rows of deleted devices, keeping the others.
+$reset();
+$poller('-M');
+$rows = fn (int $host): int => (int) db_fetch_cell_prepared('SELECT COUNT(*) FROM host_wmi_cache WHERE host_id = ?', [$host])
+	+ (int) db_fetch_cell_prepared('SELECT COUNT(*) FROM host_wmi_query WHERE host_id = ?', [$host]);
+db_execute_prepared("INSERT INTO host_wmi_cache (host_id, wmi_query_id, field_name, field_value, wmi_index, present) VALUES (?, ?, 'Name', 'old', 'old', 1)", [HOST_C + 1, QUERY_SVC]);
+db_execute_prepared('INSERT INTO host_wmi_query (host_id, wmi_query_id) VALUES (?, ?)', [HOST_C + 1, QUERY_SVC]);
+db_execute_prepared('DELETE FROM plugin_hooks WHERE name = ? AND hook = ?', ['wmi', 'device_remove']);
+$live = $rows(HOST_A);
+exec($php . ' -r ' . escapeshellarg('require ' . var_export($root . '/include/cli_check.php', true) . ';') . ' 2>&1');
+$out['old_install'] = [
+	'hook'   => db_fetch_row_prepared('SELECT `function`, status FROM plugin_hooks WHERE name = ? AND hook = ?', ['wmi', 'device_remove']),
+	'orphan' => $rows(HOST_C + 1),
+	'live'   => [$live, $rows(HOST_A)],
+];
 
 // The plugin disabled in Plugin Management.
 $reset();

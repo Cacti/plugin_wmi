@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: Cacti WMI 2.0.2\n"
 "Report-Msgid-Bugs-To: developers@cacti.net\n"
-"POT-Creation-Date: 2026-12-16 14:57-0500\n"
+"POT-Creation-Date: 2026-12-30 04:20+0000\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: Cacti Developers <developers@cacti.net>>\n"
 "Language-Team: Cacti Developers <developers@cacti.net>\n"
@@ -50,12 +50,12 @@ msgid "ERROR:"
 msgstr ""
 
 #: setup.php
-#, php-format
-msgid "ERROR: WMI requires PHP %s or later; this server runs PHP %s. Upgrade PHP before installing or enabling the plugin."
+msgid "WMI Management"
 msgstr ""
 
 #: setup.php
-msgid "WMI Management"
+#, php-format
+msgid "ERROR: WMI requires PHP %s or later; this server runs PHP %s. Upgrade PHP before installing or enabling the plugin."
 msgstr ""
 
 #: setup.php
@@ -128,15 +128,15 @@ msgid "WMI Account Options"
 msgstr ""
 
 #: setup.php
+msgid "Only users with the WMI Management permission can change this account. Changing the Hostname removes it."
+msgstr ""
+
+#: setup.php
 msgid "WMI Authentication Account"
 msgstr ""
 
 #: setup.php
 msgid "Choose an account to use when Authenticating via WMI"
-msgstr ""
-
-#: setup.php
-msgid "Only users with the WMI Management permission can change this account. Changing the Hostname removes it."
 msgstr ""
 
 #: setup.php
@@ -213,15 +213,15 @@ msgid "Basic (HTTPS only)"
 msgstr ""
 
 #: setup.php
-msgid "Misc"
-msgstr ""
-
-#: setup.php
 msgid "WinRM CA Certificate File"
 msgstr ""
 
 #: setup.php
 msgid "Optional PEM file with the CA certificates that issued the WinRM HTTPS certificates of your Windows hosts. Leave blank to use the system trust store of the Cacti server."
+msgstr ""
+
+#: setup.php
+msgid "Misc"
 msgstr ""
 
 #: setup.php
@@ -458,10 +458,6 @@ msgid "Query [new]"
 msgstr ""
 
 #: wmi_queries.php
-msgid "Has Graphs"
-msgstr ""
-
-#: wmi_queries.php
 msgid "Polled Devices"
 msgstr ""
 
@@ -615,12 +611,12 @@ msgid "Microsoft Common WBEM Errors"
 msgstr ""
 
 #: wmi_tools.php
-msgid "WinRM Installation and Configuration"
+#, php-format
+msgid "A Linux Cacti server queries Windows over WinRM (WS-Management) using HTTPS only. Each Windows host needs a WinRM HTTPS listener (port 5986 by default) with a certificate the Cacti server trusts, a firewall rule that allows it, and an account that may use WinRM and read the WMI namespace. See %s and the WinRM section of the plugin README."
 msgstr ""
 
 #: wmi_tools.php
-#, php-format
-msgid "A Linux Cacti server queries Windows over WinRM (WS-Management) using HTTPS only. Each Windows host needs a WinRM HTTPS listener (port 5986 by default) with a certificate the Cacti server trusts, a firewall rule that allows it, and an account that may use WinRM and read the WMI namespace. See %s and the WinRM section of the plugin README."
+msgid "WinRM Installation and Configuration"
 msgstr ""
 
 #: wmi_tools.php

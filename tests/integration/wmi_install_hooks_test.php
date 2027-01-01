@@ -42,6 +42,7 @@ it('registers every hook wmi depends on, its realm, and provisions its tables', 
 		'device_edit_pre_bottom' => 'wmi_device_edit_pre_bottom',
 		'api_device_new'         => 'wmi_api_device_new',
 		'device_action_bottom'   => 'wmi_device_action_bottom',
+		'device_remove'          => 'wmi_device_remove',
 	);
 
 	foreach ($expectedHooks as $expected => $expectedFunction) {

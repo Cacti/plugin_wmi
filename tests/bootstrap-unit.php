@@ -77,7 +77,9 @@ $GLOBALS['__test_db_calls'] = array();
 if (!function_exists('db_execute')) {
 	function db_execute($sql, $log = true, $db_conn = false, $timeout = 0) {
 		$GLOBALS['__test_db_calls'][] = array('fn' => 'db_execute', 'sql' => $sql, 'params' => array());
-		return true;
+		$fail = $GLOBALS['__test_db_execute_fail'] ?? '';
+
+		return $fail === '' || strpos($sql, $fail) === false;
 	}
 }
 
@@ -386,5 +388,11 @@ function wmi_test_load($path) {
 		if (!array_key_exists($__name, $__before) && strncmp($__name, '__', 2) !== 0) {
 			$GLOBALS[$__name] = $__value;
 		}
+	}
+}
+
+if (!function_exists('api_plugin_is_enabled')) {
+	function api_plugin_is_enabled($plugin) {
+		return true;
 	}
 }

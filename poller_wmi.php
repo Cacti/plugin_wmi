@@ -197,7 +197,7 @@ function process_all_devices() {
         AND hwq.wmi_query_id = htwq.wmi_query_id
         INNER JOIN wmi_wql_queries AS wwq
         ON wwq.id = htwq.wmi_query_id
-        WHERE (UNIX_TIMESTAMP(NOW()) >= UNIX_TIMESTAMP(last_started)+frequency OR last_started IS NULL)
+        WHERE (UNIX_TIMESTAMP(NOW()) >= UNIX_TIMESTAMP(last_started)+frequency OR last_started IS NULL OR last_runtime < 0)
 		AND h.status != 1
 		AND h.disabled != 'on'
 		AND wwq.enabled = 'on'
@@ -211,6 +211,16 @@ function process_all_devices() {
 			WHERE disabled='on'
 			OR host.status=1
 		)");
+
+	// Their queries are due again as soon as they are back, as the cache is
+	// empty. A negative runtime marks them; last_started stays, being the
+	// "Last Poll" shown for the query.
+	db_execute("UPDATE host_wmi_query AS hwq
+		INNER JOIN host AS h
+		ON h.id = hwq.host_id
+		SET hwq.last_runtime = -1
+		WHERE h.disabled = 'on'
+		OR h.status = 1");
 
 	$concurrent_processes = read_config_option('wmi_processes');
 
@@ -227,11 +237,13 @@ function process_all_devices() {
 	if (sizeof($devices)) {
 		foreach ($devices as $device) {
 			while (true) {
+				wmi_release_dead_collectors();
+
 				$processes = db_fetch_cell('SELECT COUNT(*) FROM wmi_processes');
 
 				if ($processes < $concurrent_processes) {
 					// put a placeholder in place to prevent overloads on slow systems
-					$key = rand();
+					$key = random_int(WMI_PLACEHOLDER_KEY, 2147483647);
 
 					db_execute_prepared('INSERT INTO wmi_processes (pid, taskid, started) VALUES (?, ?, NOW())', [$key, $seed]);
 
@@ -386,8 +398,9 @@ function process_device($host_id) {
 		AND hwq.wmi_query_id = htwq.wmi_query_id
 		INNER JOIN wmi_wql_queries AS wwq
 		ON wwq.id = htwq.wmi_query_id
-		WHERE (UNIX_TIMESTAMP(NOW()) >= UNIX_TIMESTAMP(last_started)+frequency OR last_started IS NULL)
+		WHERE (UNIX_TIMESTAMP(NOW()) >= UNIX_TIMESTAMP(last_started)+frequency OR last_started IS NULL OR last_runtime < 0)
 		AND h.id = ?
+		AND wwq.enabled = \'on\'
 		AND wmi_account > 0',
 		[$host_id]);
 

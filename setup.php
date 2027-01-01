@@ -42,7 +42,8 @@ function plugin_wmi_csp_nonce(): string {
  * Installs the WMI plugin: registers its Cacti hooks (config_arrays,
  * config_form, config_settings, draw_navigation_text, api_device_save,
  * data_input_sql_where, poller_bottom, device_template_edit,
- * device_template_top, device_edit_pre_bottom, api_device_new),
+ * device_template_top, device_edit_pre_bottom, api_device_new,
+ * device_action_bottom, device_remove),
  * registers its realm covering wmi_accounts.php/wmi_queries.php/
  * wmi_tools.php, and creates its database tables. Invoked by Cacti's
  * plugin architecture when an administrator installs this plugin from
@@ -73,6 +74,7 @@ function plugin_wmi_install(?int $php_version_id = null) {
 	api_plugin_register_hook('wmi', 'device_edit_pre_bottom', 'wmi_device_edit_pre_bottom', 'setup.php');
 	api_plugin_register_hook('wmi', 'api_device_new',         'wmi_api_device_new',         'setup.php');
 	api_plugin_register_hook('wmi', 'device_action_bottom',   'wmi_device_action_bottom',   'setup.php');
+	api_plugin_register_hook('wmi', 'device_remove',          'wmi_device_remove',          'setup.php');
 
 	api_plugin_register_realm('wmi', 'wmi_accounts.php,wmi_queries.php,wmi_tools.php', __('WMI Management', 'wmi'), 1);
 
@@ -222,10 +224,45 @@ function plugin_wmi_upgrade(?int $php_version_id = null) {
 	plugin_wmi_migrate_settings();
 	wmi_prune_files();
 
-	// 2.0 binds bulk WMI account changes made by WMI managers.
-	api_plugin_register_hook('wmi', 'device_action_bottom', 'wmi_device_action_bottom', 'setup.php', true);
+	wmi_upgrade_hooks();
 
 	return true;
+}
+
+/**
+ * Registers the hooks added since the first releases and drops the rows of
+ * devices deleted without them. The caller's name has to say install, upgrade
+ * or setup, or Cacti refuses the registration.
+ */
+function wmi_upgrade_hooks(): void {
+	$enabled = api_plugin_is_enabled('wmi');
+
+	// 2.0 binds bulk WMI account changes made by WMI managers.
+	api_plugin_register_hook('wmi', 'device_action_bottom', 'wmi_device_action_bottom', 'setup.php', $enabled);
+	api_plugin_register_hook('wmi', 'device_remove', 'wmi_device_remove', 'setup.php', $enabled);
+
+	db_execute('DELETE c FROM host_wmi_cache AS c LEFT JOIN host AS h ON h.id = c.host_id WHERE h.id IS NULL');
+	db_execute('DELETE q FROM host_wmi_query AS q LEFT JOIN host AS h ON h.id = q.host_id WHERE h.id IS NULL');
+}
+
+/**
+ * Cacti does not run plugin_wmi_upgrade() by itself when the files of an
+ * installed plugin change, so this is called from the config_arrays hook,
+ * which every release registered. Remote collectors get their hooks from the
+ * main poller.
+ */
+function wmi_check_upgrade(): void {
+	global $config;
+
+	if (($config['poller_id'] ?? 1) != 1) {
+		return;
+	}
+
+	$registered = db_fetch_cell_prepared('SELECT COUNT(*) FROM plugin_hooks WHERE name = ? AND hook = ?', ['wmi', 'device_remove']);
+
+	if ((string) $registered === '0') {
+		wmi_upgrade_hooks();
+	}
 }
 
 /**
@@ -241,6 +278,28 @@ function plugin_wmi_migrate_settings(): void {
 	}
 }
 
+
+/**
+ * Hook implementation for Cacti's 'device_remove' filter. Deletes the
+ * cached WMI values and query history of the removed devices, so they are
+ * no longer counted on the WMI Queries page.
+ *
+ * @param array $ids The ids of the devices being removed.
+ *
+ * @return array The $ids argument, unchanged, for the next plugin.
+ */
+function wmi_device_remove($ids) {
+	$hosts = array_values(array_filter(array_map(intval(...), (array) $ids), fn (int $id): bool => $id > 0));
+
+	if (cacti_sizeof($hosts)) {
+		$placeholders = implode(', ', array_fill(0, count($hosts), '?'));
+
+		db_execute_prepared("DELETE FROM host_wmi_cache WHERE host_id IN ($placeholders)", $hosts);
+		db_execute_prepared("DELETE FROM host_wmi_query WHERE host_id IN ($placeholders)", $hosts);
+	}
+
+	return $ids;
+}
 
 /**
  * Reads this plugin's INFO file and returns its [info] section. Used by
@@ -278,7 +337,10 @@ function plugin_wmi_version() {
 function wmi_poller_bottom() {
 	global $config;
 
-	if ($config['poller_id'] == 1) {
+	// no saved row means the default, which is on
+	$enabled = db_fetch_row_prepared('SELECT value FROM settings WHERE name = ?', ['wmi_enabled']);
+
+	if ($config['poller_id'] == 1 && (empty($enabled) || $enabled['value'] == 'on')) {
 		$command_string = read_config_option('path_php_binary');
 		$extra_args     = '-q ' . cacti_escapeshellcmd($config['base_path'] . '/plugins/wmi/poller_wmi.php') . ' -M';
 		exec_background($command_string, $extra_args);
@@ -325,6 +387,8 @@ function wmi_poller_bottom() {
 function wmi_config_arrays() {
 	global $user_auth_realms, $user_auth_realm_filenames, $menu;
 	global $input_types, $fields_data_query_edit, $wmi_frequencies;
+
+	wmi_check_upgrade();
 
 	if (!defined('DATA_INPUT_TYPE_WMI')) {
 		define('DATA_INPUT_TYPE_WMI', 7);

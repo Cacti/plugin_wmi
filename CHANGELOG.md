@@ -2,6 +2,13 @@
 
 --- develop ---
 
+* issue#88: Return the value from `script/wmi-script.php` so the script server passes it to the poller
+* issue#88: List the values of the query's primary key for the `index` command, not the column named `Name`
+* issue#88: Do not run disabled queries, and poll a device again as soon as it recovers from being down, keeping the Last Poll time while it is down
+* issue#88: Honour the Enable WMI Data Collection setting; it had no effect before, so a site that had it off stops collecting after the upgrade
+* issue#88: Keep the cached values when the database refuses new ones, and do not wait up to an hour for a collector that was killed
+* issue#88: Remove the cached values and query history of deleted devices; an installed plugin registers the hook on the next request, without a manual step
+* issue#88: Remove the Has Graphs checkbox, which filtered nothing, and encode the search text on the Accounts and Queries pages
 * issue#79: Answer 403 instead of 500 for the script directory on Apache 2.4 without mod_access_compat
 * issue#84: Discover WMI tests by directory, including empty and custom separators, optional core helpers and standalone endpoint validation
 * issue#84: Add core-decoupling helpers (`includes/core_compat.php`, `includes/Wmi/WmiToolkit.php`) as groundwork; no page, poller or transport calls them yet. The WinRM endpoint scheme comes from the port or an explicit `use_ssl`, never from `verify_tls`, the transport command check requires an absolute executable path, and a `sql_save()` result of 0 is a failure

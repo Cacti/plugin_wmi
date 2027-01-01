@@ -573,7 +573,7 @@ The plugin adds seven settings to the Misc tab of Settings:
 
 | Setting | Name | Default | Effect |
 |---------|------|---------|--------|
-| Enable WMI Data Collection | `wmi_enabled` | on | Not read by any code yet. |
+| Enable WMI Data Collection | `wmi_enabled` | on | When off, the `poller_bottom` hook does not start the collector. |
 | Concurrent Processes | `wmi_processes` | 10 | Most collector processes that run at once (1 to 10, then steps of 5 up to 50). |
 | Auto Create WMI Queries | `wmi_autocreate` | on | Read by a hook that does nothing yet, so queries are not created automatically. |
 | Use WinRM over HTTPS | `wmi_winrm_ssl` | on | Default for accounts that inherit server settings.  A Linux Cacti server supports HTTPS only. |
@@ -581,8 +581,9 @@ The plugin adds seven settings to the Misc tab of Settings:
 | WinRM Authentication | `wmi_winrm_auth` | Negotiate | Default for accounts that inherit server settings: Negotiate, Kerberos or Basic (HTTPS only). |
 | WinRM CA Certificate File | `wmi_winrm_cafile` | blank | PEM file of CA certificates trusted for device WinRM HTTPS certificates; blank uses the system trust store. |
 
-The poller also reads `wmi_autopurge` (when `on`, it deletes cache rows of
-devices that no longer exist), which has no field on the Settings page.
+Deleting a device removes its cached values and query history.  The poller
+also reads `wmi_autopurge` (when `on`, it deletes cache rows of devices that no
+longer exist), which has no field on the Settings page.
 
 ## Data collection
 
@@ -634,7 +635,7 @@ Server query for Exchange mail stores.  Nothing in the plugin copies or
 imports it.  Its `arg_prepend` names a WMI query called `exchangemessages`, so
 a query with that name must exist.  Its `script_path` is
 `|path_cacti|/plugins/wmi/script/wmi-script.php`, which exists in the plugin.
-The plugin root also has `wmi_script.php`, a near-identical script-server
+The plugin root also has `wmi_script.php`, which loads the same script-server
 entry point that runs a named saved WMI query from the script server or the
 command line.  The two functions that generate such XML from a saved query,
 `plugin_wmi_create_dataquery_xml()` and `plugin_wmi_create_resource_xml()`, are

@@ -17,6 +17,7 @@ beforeAll(function () {
 beforeEach(function () {
 	$GLOBALS['__test_db_calls']                 = array();
 	$GLOBALS['__test_auth_augment_roles_calls'] = array();
+	$GLOBALS['__test_fetch_row_map']            = array();
 });
 
 it('registers the WMI data input types, menu entries, and template-editor role', function () {
@@ -86,3 +87,29 @@ it('maps every breadcrumb to parents that exist in the navigation array', functi
 
 	expect($missing)->toBe(array());
 });
+
+it('follows the Enable WMI Data Collection setting', function (array $row, int $launched) {
+	$GLOBALS['config']['poller_id']  = 1;
+	$GLOBALS['__test_fetch_row_map'] = array('FROM settings' => $row);
+
+	wmi_poller_bottom();
+
+	$execCalls = array_filter($GLOBALS['__test_db_calls'], function ($call) {
+		return $call['fn'] === 'exec_background';
+	});
+
+	$GLOBALS['__test_fetch_row_map'] = array();
+
+	expect($execCalls)->toHaveCount($launched);
+})->with([
+	'never saved' => [array(), 1],
+	'checked'     => [array('value' => 'on'), 1],
+	'unchecked'   => [array('value' => ''), 0],
+]);
+
+it('offers no Has Graphs filter and encodes the search text', function (string $page) {
+	$source = (string) file_get_contents(__DIR__ . '/../../' . $page);
+
+	expect($source)->not->toContain('has_graphs')
+		->toContain("encodeURIComponent($('#filter').val())");
+})->with(['wmi_accounts.php', 'wmi_queries.php']);

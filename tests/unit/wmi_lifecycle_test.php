@@ -94,3 +94,58 @@ it('device_new hook loads the relocated library and returns its payload unchange
 
 	expect(wmi_api_device_new($save))->toBe($save);
 });
+
+it('removes the cache and run history of deleted devices', function () {
+	$ids = array(7, '8', 'x', 0);
+
+	expect(wmi_device_remove($ids))->toBe($ids);
+
+	$calls = array_values(array_filter($GLOBALS['__test_db_calls'], fn ($c) => $c['fn'] === 'db_execute_prepared'));
+
+	expect(array_column($calls, 'sql'))->toBe(array(
+		'DELETE FROM host_wmi_cache WHERE host_id IN (?, ?)',
+		'DELETE FROM host_wmi_query WHERE host_id IN (?, ?)',
+	))->and($calls[0]['params'])->toBe(array(7, 8));
+});
+
+it('runs no query when no device id is given', function () {
+	expect(wmi_device_remove(array()))->toBe(array());
+	expect($GLOBALS['__test_db_calls'])->toBe(array());
+});
+
+it('registers the device removal hook and drops orphaned rows on upgrade', function () {
+	$GLOBALS['__test_registered_hooks'] = array();
+
+	$restore = $GLOBALS['config']['base_path'];
+	$GLOBALS['config']['base_path'] = sys_get_temp_dir() . '/wmi-upg-' . uniqid();
+
+	try {
+		plugin_wmi_upgrade();
+	} finally {
+		$GLOBALS['config']['base_path'] = $restore;
+	}
+
+	expect(array_column($GLOBALS['__test_registered_hooks'], 'hook'))->toContain('device_remove');
+
+	$sql = implode("\n", array_column($GLOBALS['__test_db_calls'], 'sql'));
+
+	expect($sql)->toContain('DELETE c FROM host_wmi_cache AS c')
+		->toContain('DELETE q FROM host_wmi_query AS q');
+});
+
+it('registers the missing hooks from config_arrays on the main poller only', function (int $poller_id, string $hooks, bool $registers) {
+	$GLOBALS['__test_registered_hooks'] = array();
+	$GLOBALS['__test_fetch_cell_map']   = array('FROM plugin_hooks' => $hooks);
+	$GLOBALS['config']['poller_id']     = $poller_id;
+
+	wmi_check_upgrade();
+
+	$GLOBALS['config']['poller_id']   = 1;
+	$GLOBALS['__test_fetch_cell_map'] = array();
+
+	expect(in_array('device_remove', array_column($GLOBALS['__test_registered_hooks'], 'hook'), true))->toBe($registers);
+})->with(array(
+	'older install'    => array(1, '0', true),
+	'up to date'       => array(1, '1', false),
+	'remote collector' => array(2, '0', false),
+));
