@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: \n"
 "Report-Msgid-Bugs-To: developers@cacti.net\n"
-"POT-Creation-Date: 2026-12-16 14:57-0500\n"
+"POT-Creation-Date: 2026-12-30 04:20+0000\n"
 "PO-Revision-Date: 2026-11-25 10:18+0000\n"
 "Last-Translator: Thomas Vincent <balder.infuser.6n@icloud.com>\n"
 "Language-Team: Portuguese (Brazil) <https://translate.cacti.net/projects/cacti/wmi/pt_BR/>\n"
@@ -51,13 +51,13 @@ msgid "ERROR:"
 msgstr "ERRO:"
 
 #: setup.php
+msgid "WMI Management"
+msgstr "Gerenciamento WMI"
+
+#: setup.php
 #, php-format
 msgid "ERROR: WMI requires PHP %s or later; this server runs PHP %s. Upgrade PHP before installing or enabling the plugin."
 msgstr ""
-
-#: setup.php
-msgid "WMI Management"
-msgstr "Gerenciamento WMI"
 
 #: setup.php
 msgid "WMI Data"
@@ -129,16 +129,16 @@ msgid "WMI Account Options"
 msgstr "Opções de conta WMI"
 
 #: setup.php
+msgid "Only users with the WMI Management permission can change this account. Changing the Hostname removes it."
+msgstr ""
+
+#: setup.php
 msgid "WMI Authentication Account"
 msgstr "Conta de autenticação WMI"
 
 #: setup.php
 msgid "Choose an account to use when Authenticating via WMI"
 msgstr "Escolha uma conta para usar ao autenticar via WMI"
-
-#: setup.php
-msgid "Only users with the WMI Management permission can change this account. Changing the Hostname removes it."
-msgstr ""
 
 #: setup.php
 msgid "1 Process"
@@ -216,10 +216,6 @@ msgid "Basic (HTTPS only)"
 msgstr "Básica (somente HTTPS)"
 
 #: setup.php
-msgid "Misc"
-msgstr "Diversos"
-
-#: setup.php
 #, fuzzy
 #| msgid "WinRM Authentication"
 msgid "WinRM CA Certificate File"
@@ -228,6 +224,10 @@ msgstr "Autenticação WinRM"
 #: setup.php
 msgid "Optional PEM file with the CA certificates that issued the WinRM HTTPS certificates of your Windows hosts. Leave blank to use the system trust store of the Cacti server."
 msgstr ""
+
+#: setup.php
+msgid "Misc"
+msgstr "Diversos"
 
 #: setup.php
 msgid "Associated WMI Queries"
@@ -465,10 +465,6 @@ msgid "Query [new]"
 msgstr "Consulta [nova]"
 
 #: wmi_queries.php
-msgid "Has Graphs"
-msgstr "Tem Gráficos"
-
-#: wmi_queries.php
 msgid "Polled Devices"
 msgstr "Dispositivos coletados"
 
@@ -622,12 +618,12 @@ msgid "Microsoft Common WBEM Errors"
 msgstr "Erros comuns de WBEM da Microsoft"
 
 #: wmi_tools.php
-msgid "WinRM Installation and Configuration"
+#, php-format
+msgid "A Linux Cacti server queries Windows over WinRM (WS-Management) using HTTPS only. Each Windows host needs a WinRM HTTPS listener (port 5986 by default) with a certificate the Cacti server trusts, a firewall rule that allows it, and an account that may use WinRM and read the WMI namespace. See %s and the WinRM section of the plugin README."
 msgstr ""
 
 #: wmi_tools.php
-#, php-format
-msgid "A Linux Cacti server queries Windows over WinRM (WS-Management) using HTTPS only. Each Windows host needs a WinRM HTTPS listener (port 5986 by default) with a certificate the Cacti server trusts, a firewall rule that allows it, and an account that may use WinRM and read the WMI namespace. See %s and the WinRM section of the plugin README."
+msgid "WinRM Installation and Configuration"
 msgstr ""
 
 #: wmi_tools.php
@@ -698,6 +694,9 @@ msgstr "Resultados da consulta WMI para Dispositivo: %s, Classe: %s, Colunas: %s
 #: wmi_tools.php
 msgid "Showing columns and first one or two rows of data."
 msgstr "Exibindo colunas e a primeira ou as duas primeiras linhas de dados."
+
+#~ msgid "Has Graphs"
+#~ msgstr "Tem Gráficos"
 
 #~ msgid "WMI Client (wmic) Path"
 #~ msgstr "Caminho do Cliente WMI (wmic)"
