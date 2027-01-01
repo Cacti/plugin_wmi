@@ -4,7 +4,19 @@
 # FIRST AUTHOR <EMAIL@ADDRESS>, YEAR.
 #
 msgid ""
-msgstr "Project-Id-Version: \nReport-Msgid-Bugs-To: developers@cacti.net\nPOT-Creation-Date: 2026-12-16 14:57-0500\nPO-Revision-Date: 2026-12-26 12:11+0000\nLast-Translator: Daniel Nylander <daniel@danielnylander.se>\nLanguage-Team: Swedish <https://translate.cacti.net/projects/cacti/wmi/sv/>\nLanguage: sv-SE\nMIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\nPlural-Forms: nplurals=2; plural=n != 1;\nX-Generator: Weblate 5.11.4\n"
+msgstr ""
+"Project-Id-Version: \n"
+"Report-Msgid-Bugs-To: developers@cacti.net\n"
+"POT-Creation-Date: 2026-12-30 04:20+0000\n"
+"PO-Revision-Date: 2026-12-26 12:11+0000\n"
+"Last-Translator: Daniel Nylander <daniel@danielnylander.se>\n"
+"Language-Team: Swedish <https://translate.cacti.net/projects/cacti/wmi/sv/>\n"
+"Language: sv-SE\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=n != 1;\n"
+"X-Generator: Weblate 5.11.4\n"
 
 #: includes/functions.php wmi_queries.php wmi_tools.php
 msgid "Queries"
@@ -39,13 +51,13 @@ msgid "ERROR:"
 msgstr "FEL:"
 
 #: setup.php
+msgid "WMI Management"
+msgstr "WMI-hantering"
+
+#: setup.php
 #, php-format
 msgid "ERROR: WMI requires PHP %s or later; this server runs PHP %s. Upgrade PHP before installing or enabling the plugin."
 msgstr "Fel: WMI kräver PHP %s eller senare; denna server kör PHP %s. Uppgradera PHP innan du installerar eller aktiverar insticksmodulen."
-
-#: setup.php
-msgid "WMI Management"
-msgstr "WMI-hantering"
 
 #: setup.php
 msgid "WMI Data"
@@ -117,16 +129,16 @@ msgid "WMI Account Options"
 msgstr "Alternativ för WMI-konto"
 
 #: setup.php
+msgid "Only users with the WMI Management permission can change this account. Changing the Hostname removes it."
+msgstr "Endast användare med behörighet för WMI-management kan ändra detta konto. Ändring av värdnamn tar bort det."
+
+#: setup.php
 msgid "WMI Authentication Account"
 msgstr "Konto för WMI-autentisering"
 
 #: setup.php
 msgid "Choose an account to use when Authenticating via WMI"
 msgstr "Välj ett konto som ska användas vid autentisering via WMI"
-
-#: setup.php
-msgid "Only users with the WMI Management permission can change this account. Changing the Hostname removes it."
-msgstr "Endast användare med behörighet för WMI-management kan ändra detta konto. Ändring av värdnamn tar bort det."
 
 #: setup.php
 msgid "1 Process"
@@ -202,16 +214,16 @@ msgid "Basic (HTTPS only)"
 msgstr "Basic, endast HTTPS"
 
 #: setup.php
-msgid "Misc"
-msgstr "Övrigt"
-
-#: setup.php
 msgid "WinRM CA Certificate File"
 msgstr "WinRM CA-certifikatfil"
 
 #: setup.php
 msgid "Optional PEM file with the CA certificates that issued the WinRM HTTPS certificates of your Windows hosts. Leave blank to use the system trust store of the Cacti server."
 msgstr "Valfri PEM-fil med de CA-certifikat som har utfärdat Windows-värdarnas WinRM HTTPS-certifikat. Lämna fältet tomt för att använda Cacti-serverns systemlager för betrodda certifikat."
+
+#: setup.php
+msgid "Misc"
+msgstr "Övrigt"
 
 #: setup.php
 msgid "Associated WMI Queries"
@@ -447,10 +459,6 @@ msgid "Query [new]"
 msgstr "Fråga [ny]"
 
 #: wmi_queries.php
-msgid "Has Graphs"
-msgstr "Har grafer"
-
-#: wmi_queries.php
 msgid "Polled Devices"
 msgstr "Avlästa enheter"
 
@@ -604,13 +612,13 @@ msgid "Microsoft Common WBEM Errors"
 msgstr "Vanliga WBEM-fel i Microsoft"
 
 #: wmi_tools.php
-msgid "WinRM Installation and Configuration"
-msgstr "Installations- och konfigurationsguide för WinRM"
-
-#: wmi_tools.php
 #, php-format
 msgid "A Linux Cacti server queries Windows over WinRM (WS-Management) using HTTPS only. Each Windows host needs a WinRM HTTPS listener (port 5986 by default) with a certificate the Cacti server trusts, a firewall rule that allows it, and an account that may use WinRM and read the WMI namespace. See %s and the WinRM section of the plugin README."
 msgstr "En Cacti-server i Linux frågar Windows via WinRM (WS-Management) över enbart HTTPS. Varje Windows-värd behöver en WinRM HTTPS-lyssnare (port 5986 som standard) med ett certifikat som Cacti-servern litar på, en brandväggsregel som tillåter anslutningen och ett konto som får använda WinRM och läsa WMI-namnrymden. Se %s och avsnittet om WinRM i insticksmodulens README."
+
+#: wmi_tools.php
+msgid "WinRM Installation and Configuration"
+msgstr "Installations- och konfigurationsguide för WinRM"
 
 #: wmi_tools.php
 msgid "Host"
@@ -680,6 +688,9 @@ msgstr "Resultat av WMI-fråga för enhet: %s, klass: %s, kolumner: %s, rader: %
 #: wmi_tools.php
 msgid "Showing columns and first one or two rows of data."
 msgstr "Visar kolumner och de första en eller två dataraderna."
+
+#~ msgid "Has Graphs"
+#~ msgstr "Har grafer"
 
 #~ msgid "WMI Client (wmic) Path"
 #~ msgstr "Sökväg till WMI-klient (wmic)"
