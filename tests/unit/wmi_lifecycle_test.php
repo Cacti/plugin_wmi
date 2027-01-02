@@ -149,3 +149,91 @@ it('registers the missing hooks from config_arrays on the main poller only', fun
 	'up to date'       => array(1, '1', false),
 	'remote collector' => array(2, '0', false),
 ));
+
+/**
+ * Runs wmi_check_upgrade() for a plugin recorded at $installed, against a
+ * sandbox holding INFO, a manifest and a tests/ tree that an upgrade with file
+ * pruning would remove.
+ *
+ * @return array<int, array<int, mixed>> The parameters of each plugin_config write.
+ */
+function wmi_test_check_upgrade(string $installed, int $poller_id = 1, ?int $php_version_id = null, bool $disabled = false): array {
+	$restore = $GLOBALS['config']['base_path'];
+	$sandbox = sys_get_temp_dir() . '/wmi-chk-' . uniqid();
+
+	mkdir($sandbox . '/plugins/wmi/tests', 0700, true);
+	copy(__DIR__ . '/../../INFO', $sandbox . '/plugins/wmi/INFO');
+	file_put_contents($sandbox . '/plugins/wmi/manifest.json', '{"tombstones": [], "expected": ["INFO", "manifest.json"], "whitelist": []}');
+
+	$GLOBALS['config']['base_path']     = $sandbox;
+	$GLOBALS['config']['poller_id']     = $poller_id;
+	$GLOBALS['__test_columns']          = [];
+	$GLOBALS['__test_plugin_disabled']  = $disabled;
+	$GLOBALS['__test_registered_hooks'] = [];
+	$GLOBALS['__test_fetch_cell_map']   = ['FROM plugin_config' => $installed, 'FROM plugin_hooks' => '1'];
+
+	try {
+		wmi_check_upgrade($php_version_id);
+	} finally {
+		$GLOBALS['config']['base_path']    = $restore;
+		$GLOBALS['config']['poller_id']    = 1;
+		$GLOBALS['__test_plugin_disabled'] = false;
+		$GLOBALS['__test_fetch_cell_map']  = [];
+
+		$GLOBALS['__test_kept_tests_dir'] = is_dir($sandbox . '/plugins/wmi/tests');
+
+		if ($GLOBALS['__test_kept_tests_dir']) {
+			rmdir($sandbox . '/plugins/wmi/tests');
+		}
+
+		unlink($sandbox . '/plugins/wmi/manifest.json');
+		unlink($sandbox . '/plugins/wmi/INFO');
+		rmdir($sandbox . '/plugins/wmi');
+		rmdir($sandbox . '/plugins');
+		rmdir($sandbox);
+	}
+
+	return array_column(array_filter($GLOBALS['__test_db_calls'], fn ($c) => str_starts_with($c['sql'] ?? '', 'UPDATE plugin_config')), 'params');
+}
+
+it('provisions the schema and stores the version when the installed version is older', function () {
+	$stored = wmi_test_check_upgrade('1.1');
+
+	expect($GLOBALS['__test_columns'])->toHaveKey('host.wmi_account_host')
+		->toHaveKey('wmi_user_accounts.winrm_auth')
+		->and($stored)->toBe([[plugin_wmi_version()['version'], 'wmi']]);
+});
+
+it('removes no files when it upgrades from a page load', function () {
+	wmi_test_check_upgrade('1.1');
+
+	expect($GLOBALS['__test_kept_tests_dir'])->toBeTrue();
+});
+
+it('runs no upgrade and writes nothing when there is nothing to upgrade', function (string $installed, int $poller_id, ?int $php_version_id, bool $disabled = false) {
+	$GLOBALS['__test_add_column_calls'] = [];
+
+	expect(wmi_test_check_upgrade($installed, $poller_id, $php_version_id, $disabled))->toBe([]);
+	expect($GLOBALS['__test_add_column_calls'])->toBe([]);
+	expect(array_column($GLOBALS['__test_db_calls'], 'fn'))->toBe([]);
+})->with([
+	'versions match'      => [fn () => parse_ini_file(__DIR__ . '/../../INFO', true)['info']['version'], 1, null],
+	'not installed'       => ['', 1, null],
+	'remote collector'    => ['1.1', 2, null],
+	'unsupported PHP'     => ['1.1', 1, 80134],
+	'disabled plugin'     => ['1.1', 1, null, true],
+]);
+
+it('keeps the old version when the column could not be added, so the upgrade is retried', function () {
+	$GLOBALS['__test_add_column_fails'] = true;
+	$GLOBALS['__test_add_column_calls'] = [];
+
+	try {
+		expect(wmi_test_check_upgrade('1.1'))->toBe([]);
+		expect($GLOBALS['__test_add_column_calls'])->not->toBeEmpty();
+	} finally {
+		$GLOBALS['__test_add_column_fails'] = false;
+	}
+
+	expect(wmi_test_check_upgrade('1.1'))->toBe([[plugin_wmi_version()['version'], 'wmi']]);
+});

@@ -18,12 +18,14 @@
 require_once __DIR__ . '/../../setup.php';
 
 beforeEach(function () {
+	$GLOBALS['__test_columns']       = ['host.wmi_account_host' => true];
 	$GLOBALS['__test_request']       = [];
 	$GLOBALS['__test_realm_auth']    = [];
 	$GLOBALS['__test_fetch_row_map'] = ['FROM host WHERE id' => ['hostname' => 'winsrv1.example.com', 'wmi_account' => '7', 'wmi_account_host' => 'winsrv1.example.com']];
 });
 
 afterEach(function () {
+	$GLOBALS['__test_columns']       = [];
 	$GLOBALS['__test_request']       = [];
 	$GLOBALS['__test_realm_auth']    = [];
 	$GLOBALS['__test_fetch_row_map'] = [];
@@ -78,6 +80,24 @@ it('gives a new device no account unless a WMI manager picks one', function () {
 	$GLOBALS['__test_realm_auth'] = ['wmi_accounts.php' => false];
 
 	expect(wmi_device_saved(['id' => 0, 'hostname' => 'new.example.com']))->toBe([0, '']);
+});
+
+it('leaves the binding out of the Device while its column is missing', function (bool $manager, array $request, string $hostname, mixed $account): void {
+	$GLOBALS['__test_columns']       = [];
+	$GLOBALS['__test_fetch_row_map'] = ['SELECT hostname, wmi_account FROM host WHERE id' => ['hostname' => 'winsrv1.example.com', 'wmi_account' => '7']];
+	$GLOBALS['__test_request']       = $request;
+	$GLOBALS['__test_realm_auth']    = ['wmi_accounts.php' => $manager];
+
+	expect(wmi_api_device_save(['id' => 5, 'hostname' => $hostname]))->toBe(['id' => 5, 'hostname' => $hostname, 'wmi_account' => $account]);
+})->with([
+	'unchanged hostname keeps the account' => [false, [], 'winsrv1.example.com', 7],
+	'new hostname drops the account'       => [false, [], 'attacker.example.net', 0],
+	'manager assigns an account'           => [true, ['wmi_account' => '3'], 'winsrv2.example.com', '3'],
+]);
+
+it('returns the Device with the confirmed binding when the column exists', function (): void {
+	expect(wmi_api_device_save(['id' => 5, 'description' => 'web']))->toBe(['id' => 5, 'description' => 'web', 'wmi_account' => 7, 'wmi_account_host' => 'winsrv1.example.com']);
+	expect(wmi_api_device_save(['id' => 5, 'hostname' => 'winsrv1.example.com']))->toBe(['id' => 5, 'hostname' => 'winsrv1.example.com', 'wmi_account' => 7, 'wmi_account_host' => 'winsrv1.example.com']);
 });
 
 it('binds bulk account or hostname changes made by a WMI manager, and only those', function (bool $manager, string $action, array $request, int $updates) {

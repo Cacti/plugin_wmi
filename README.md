@@ -102,12 +102,13 @@ Cacti server before adding devices; see
 
 ## Upgrade
 
-Replace the plugin files.  Cacti does not call the plugin's
-`plugin_wmi_upgrade()` function during ordinary page loads. Cacti runs it when
-the plugin version changes during its database audit/upgrade process. This
-release provisions the WinRM account and poll-health columns through the
-idempotent plugin schema setup. Run the Cacti database audit/upgrade after
-replacing the files.
+Replace the plugin files.  On the next page load on the main Cacti server, the
+plugin sees that its version differs from the installed one, adds the tables and
+columns it is missing, migrates its settings and records the new version.  It
+does not wait for the Cacti database audit/upgrade.  The database user needs
+permission to alter tables.  A disabled plugin is upgraded once it is enabled.
+When the upgrade adds the column that ties a WMI account to a hostname, it
+confirms each device's account for the hostname the device has at that time.
 
 Upgrading to 2.0 from an earlier version on a Linux Cacti server:
 
