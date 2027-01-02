@@ -204,6 +204,24 @@ it('provisions the schema and stores the version when the installed version is o
 		->and($stored)->toBe([[plugin_wmi_version()['version'], 'wmi']]);
 });
 
+it('confirms the accounts assigned before the binding only when its column is added', function () {
+	$confirmations = function (string $columns): int {
+		$GLOBALS['__test_db_calls']       = [];
+		$GLOBALS['__test_fetch_cell_map'] = ['FROM information_schema.columns' => $columns];
+
+		plugin_wmi_setup_tables();
+
+		return count(array_filter($GLOBALS['__test_db_calls'], fn ($call) => str_contains($call['sql'] ?? '', 'SET wmi_account_host = hostname')));
+	};
+
+	try {
+		expect($confirmations('0'))->toBe(1)
+			->and($confirmations('1'))->toBe(0);
+	} finally {
+		$GLOBALS['__test_fetch_cell_map'] = [];
+	}
+});
+
 it('removes no files when it upgrades from a page load', function () {
 	wmi_test_check_upgrade('1.1');
 

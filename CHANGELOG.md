@@ -4,6 +4,7 @@
 
 * issue#91: Add the missing tables and columns, migrate the settings and record the new version on the next page load on the main server after the files of an installed plugin are replaced. Files from earlier releases are not removed by this step
 * issue#91: Do not block Device saves while the WMI account binding column is missing
+* issue#91: Confirm the WMI accounts assigned before the hostname binding existed only when its column is added, not on every later upgrade
 * issue#88: Return the value from `script/wmi-script.php` so the script server passes it to the poller
 * issue#88: List the values of the query's primary key for the `index` command, not the column named `Name`
 * issue#88: Do not run disabled queries, and poll a device again as soon as it recovers from being down, keeping the Last Poll time while it is down

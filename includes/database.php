@@ -46,6 +46,10 @@ function plugin_wmi_setup_tables() {
 		]
 	);
 
+	// Not db_column_exists(): it keeps its answer for the rest of the request,
+	// and the callers read this column again once it has been added.
+	$bound = (int) db_fetch_cell_prepared('SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = ? AND column_name = ?', ['host', 'wmi_account_host']) > 0;
+
 	// The hostname a WMI manager attached the account for. The collector uses
 	// the account only while the device still has that hostname.
 	api_plugin_db_add_column('wmi', 'host',
@@ -59,8 +63,11 @@ function plugin_wmi_setup_tables() {
 	);
 
 	// Accounts assigned before the binding existed are confirmed for the
-	// hostname they have when an administrator installs or upgrades.
-	db_execute("UPDATE host SET wmi_account_host = hostname WHERE wmi_account > 0 AND wmi_account_host = ''");
+	// hostname they have when the column is added. A later run confirms
+	// nothing: an account without a confirmed hostname waits for a WMI manager.
+	if (!$bound) {
+		db_execute("UPDATE host SET wmi_account_host = hostname WHERE wmi_account > 0 AND wmi_account_host = ''");
+	}
 
 	db_execute("CREATE TABLE IF NOT EXISTS `wmi_user_accounts` (
 		`id` int(11) UNSIGNED NOT NULL auto_increment,
