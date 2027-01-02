@@ -152,13 +152,18 @@ if (!function_exists('db_index_exists')) {
 
 if (!function_exists('db_column_exists')) {
 	function db_column_exists($table, $column, $log = true, $db_conn = false) {
-		return false;
+		return $GLOBALS['__test_columns']["$table.$column"] ?? false;
 	}
 }
 
 if (!function_exists('api_plugin_db_add_column')) {
 	function api_plugin_db_add_column($plugin, $table, $data) {
 		$GLOBALS['__test_add_column_calls'][] = array('plugin' => $plugin, 'table' => $table, 'data' => $data);
+
+		if (empty($GLOBALS['__test_add_column_fails'])) {
+			$GLOBALS['__test_columns']["$table.{$data['name']}"] = true;
+		}
+
 		return true;
 	}
 }
@@ -393,6 +398,6 @@ function wmi_test_load($path) {
 
 if (!function_exists('api_plugin_is_enabled')) {
 	function api_plugin_is_enabled($plugin) {
-		return true;
+		return empty($GLOBALS['__test_plugin_disabled']);
 	}
 }

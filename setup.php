@@ -219,14 +219,21 @@ function plugin_wmi_upgrade(?int $php_version_id = null) {
 		return false;
 	}
 
+	wmi_upgrade_database();
+	wmi_prune_files();
+
+	return true;
+}
+
+/**
+ * The database part of an upgrade: the tables and columns, the settings and
+ * the hooks. It can run again at any time.
+ */
+function wmi_upgrade_database(): void {
 	require_once(__DIR__ . '/includes/database.php');
 	plugin_wmi_setup_tables();
 	plugin_wmi_migrate_settings();
-	wmi_prune_files();
-
 	wmi_upgrade_hooks();
-
-	return true;
 }
 
 /**
@@ -248,14 +255,35 @@ function wmi_upgrade_hooks(): void {
 /**
  * Cacti does not run plugin_wmi_upgrade() by itself when the files of an
  * installed plugin change, so this is called from the config_arrays hook,
- * which every release registered. Remote collectors get their hooks from the
- * main poller.
+ * which every release registered. When the version in plugin_config differs
+ * from INFO it runs the database part of the upgrade. It removes no files:
+ * that is left to plugin_wmi_upgrade(). Remote collectors get their hooks
+ * from the main poller.
+ *
+ * @param int|null $php_version_id A PHP_VERSION_ID to test instead of the
+ *                                 running interpreter's; for tests.
  */
-function wmi_check_upgrade(): void {
+function wmi_check_upgrade(?int $php_version_id = null): void {
 	global $config;
 
 	if (($config['poller_id'] ?? 1) != 1) {
 		return;
+	}
+
+	// empty when the plugin is not installed
+	$installed = (string) db_fetch_cell_prepared('SELECT version FROM plugin_config WHERE directory = ?', ['wmi']);
+	$version   = (string) (plugin_wmi_version()['version'] ?? '');
+
+	// A disabled plugin runs none of the hooks that need the new columns, and
+	// registering hooks for it would switch them on. It upgrades once enabled.
+	if ($installed !== '' && $version !== '' && $installed !== $version && wmi_php_supported($php_version_id) && api_plugin_is_enabled('wmi')) {
+		wmi_upgrade_database();
+
+		// Keep the old version while the newest column of a table is missing,
+		// so the next request tries again.
+		if (db_column_exists('host', 'wmi_account_host') && db_column_exists('wmi_user_accounts', 'winrm_auth') && db_column_exists('host_wmi_query', 'timeout_count')) {
+			db_execute_prepared('UPDATE plugin_config SET version = ? WHERE directory = ?', [$version, 'wmi']);
+		}
 	}
 
 	$registered = db_fetch_cell_prepared('SELECT COUNT(*) FROM plugin_hooks WHERE name = ? AND hook = ?', ['wmi', 'device_remove']);
@@ -760,7 +788,11 @@ function wmi_config_settings() {
  */
 function wmi_api_device_save($save) {
 	$id      = (int) ($save['id'] ?? 0);
-	$current = $id > 0 ? db_fetch_row_prepared('SELECT hostname, wmi_account, wmi_account_host FROM host WHERE id = ?', [$id]) : [];
+	// sql_save() refuses the whole Device when it is given a column that the
+	// table does not have, as before this plugin's schema has been upgraded.
+	$binding = db_column_exists('host', 'wmi_account_host');
+	$select  = $binding ? 'SELECT hostname, wmi_account, wmi_account_host FROM host WHERE id = ?' : 'SELECT hostname, wmi_account FROM host WHERE id = ?';
+	$current = $id > 0 ? db_fetch_row_prepared($select, [$id]) : [];
 	$current = is_array($current) ? $current : [];
 	$target  = (string) ($save['hostname'] ?? $current['hostname'] ?? '');
 
@@ -770,11 +802,16 @@ function wmi_api_device_save($save) {
 	} else {
 		// Keep the account only while the device keeps the hostname a WMI
 		// manager confirmed; never move that confirmation.
-		$bound = (string) ($current['wmi_account_host'] ?? '');
+		// Without the column, the upgrade will confirm the current hostname.
+		$bound = (string) ($current[$binding ? 'wmi_account_host' : 'hostname'] ?? '');
 		$keep  = $bound !== '' && $bound === $target;
 
 		$save['wmi_account']      = $keep ? (int) ($current['wmi_account'] ?? 0) : 0;
 		$save['wmi_account_host'] = $keep ? $bound : '';
+	}
+
+	if (!$binding) {
+		unset($save['wmi_account_host']);
 	}
 
 	return $save;
